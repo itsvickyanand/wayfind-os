@@ -4,6 +4,10 @@ import { PageHeader } from "@/components/ui";
 import { ItineraryNew } from "@/components/itinerary-new";
 import { generateAiItinerary, createManualItinerary } from "../actions";
 
+// Server Actions invoked from this page run under the page's route-segment
+// budget. AI itinerary generation needs up to ~90s — give it headroom.
+export const maxDuration = 120;
+
 export default async function NewItineraryPage() {
   await requirePermission("itinerary.create");
   const [leads, destinations] = await Promise.all([

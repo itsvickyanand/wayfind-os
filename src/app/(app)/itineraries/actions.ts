@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/session";
 import { audit } from "@/lib/audit";
 import { generateItinerary, AINotConfiguredError } from "@/lib/ai";
-import { validateItinerary, formatIssuesForRetry } from "@/lib/ai-validate";
+import { validateItinerary } from "@/lib/ai-validate";
 import { priceItinerary, type ItineraryDayInput } from "@/lib/pricing";
 import { setToast } from "@/lib/toast";
 import { nextTripId } from "@/lib/brand";
@@ -140,32 +140,16 @@ export async function generateAiItinerary(formData: FormData) {
     redirect("/itineraries/new");
   }
 
-  // Validate; one auto-retry if errors (not warnings) exist.
-  let report = await validateItinerary(gen, {
+  // Single-pass validation only. Auto-retry on errors was hanging in prod
+  // (Anthropic SDK had no upper-bound on retry calls, blowing the 300s
+  // function ceiling). The validator's findings are surfaced as a card on
+  // the staff itinerary detail page; the curator can manually regenerate
+  // if the issues are deal-breaking.
+  const report = await validateItinerary(gen, {
     pax,
     budgetRange: lead.budgetRange,
   });
-  let retried = 0;
-  if (!report.passed) {
-    retried = 1;
-    try {
-      gen = await generateItinerary({
-        brief,
-        days,
-        pax: `${pax.adults} adults, ${pax.children} children, ${pax.infants} infants`,
-        lead: leadContext,
-        travellers: travellerContext,
-        departureDate,
-        feedback: formatIssuesForRetry(report),
-      });
-      report = await validateItinerary(gen, {
-        pax,
-        budgetRange: lead.budgetRange,
-      });
-    } catch {
-      // keep the first attempt
-    }
-  }
+  const retried = 0;
 
   const tripId = await nextTripId();
 

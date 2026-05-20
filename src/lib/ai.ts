@@ -734,7 +734,10 @@ export async function generateItinerary(opts: {
   const model =
     (await getSetting(SETTING_KEYS.anthropicModel)) || "claude-sonnet-4-6";
   const catalog = await masterCatalog();
-  const client = new Anthropic({ apiKey });
+  // 90-second hard timeout per call. Without this the SDK has no upper
+  // bound and a flaky network connection can wedge a whole serverless
+  // invocation until Vercel's 300s function ceiling fires.
+  const client = new Anthropic({ apiKey, timeout: 90_000, maxRetries: 0 });
 
   const seasonCtx = seasonContextFor(opts.departureDate ?? null, catalog.seasons);
 
