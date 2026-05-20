@@ -173,30 +173,21 @@ export async function requestAuthorizeAndSign(
     return { ok: false, reason: "error", message: "Itinerary not found" };
   }
 
-  // Render the existing WayFind-style itinerary PDF in-memory by forwarding
-  // this request's portal session cookie so the PDF route's auth check passes.
+  // Render the WayFind-style itinerary PDF in-process. Direct invocation
+  // beats the previous self-HTTP-fetch approach — Vercel functions calling
+  // back into their own deployment URL frequently throw "fetch failed" with
+  // no useful diagnostic.
   let pdfBuffer: Buffer;
+  let fileName: string;
   try {
-    const { cookies } = await import("next/headers");
-    const jar = await cookies();
-    const cookieHeader = jar
-      .getAll()
-      .map((c) => `${c.name}=${c.value}`)
-      .join("; ");
-    const baseUrl =
-      (await getSetting(SETTING_KEYS.publicUrl)) ||
-      process.env.PUBLIC_URL ||
-      "http://localhost:3000";
-    const pdfUrl = `${baseUrl.replace(/\/+$/, "")}/api/pdf/itinerary/${itineraryId}`;
-    const res = await fetch(pdfUrl, {
-      headers: cookieHeader ? { cookie: cookieHeader } : undefined,
-    });
-    if (!res.ok) {
-      throw new Error(`PDF render failed: ${res.status}`);
-    }
-    const ab = await res.arrayBuffer();
-    pdfBuffer = Buffer.from(ab);
+    const { renderItineraryPdfBuffer } = await import(
+      "@/lib/itinerary-pdf-renderer"
+    );
+    const rendered = await renderItineraryPdfBuffer(itineraryId);
+    pdfBuffer = rendered.buffer;
+    fileName = rendered.fileName;
   } catch (e) {
+    console.error("[requestAuthorizeAndSign] PDF render failed:", e);
     return {
       ok: false,
       reason: "error",
@@ -205,7 +196,6 @@ export async function requestAuthorizeAndSign(
   }
 
   const signerName = lead.contactName;
-  const fileName = `itinerary-${itinerary.tripId ?? itineraryId.slice(-6)}.pdf`;
 
   try {
     const env = await createEnvelopeForItinerary({
