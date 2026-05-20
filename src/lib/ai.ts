@@ -773,11 +773,13 @@ export async function generateItinerary(opts: {
 
   const res = await client.messages.create({
     model,
-    // 8192 is enough output for a fully-formed 7-day trip including all the
-    // v2 fields (signatureMoments, restaurants per day, flights, checklist,
-    // alternates). Truncation surfaces as a validator warning rather than
-    // doubling wall-clock with auto-retry.
-    max_tokens: 8192,
+    // Rich v2 schema (per-day prose + restaurants + externals + meals +
+    // storyline + top-level signatureMoments + flights + checklist +
+    // alternates) needs ~12-14k output tokens for a 6-day trip. 16k gives
+    // headroom for 8-9 day trips. Anything less and Anthropic truncates
+    // mid-`days` array, leaving the itinerary with title/narrative but
+    // no day plan — see commit log for the empty-days bug this fixes.
+    max_tokens: 16384,
     system: [
       {
         type: "text",
@@ -800,6 +802,19 @@ export async function generateItinerary(opts: {
     throw new Error("AI did not return a structured itinerary.");
   }
   const raw = toolUse.input as Partial<GeneratedItinerary>;
+
+  // Surface truncation loudly. Anthropic returns stop_reason: "max_tokens"
+  // when output got cut off, which often leaves the `days` array empty or
+  // partial — producing a useless itinerary if we don't catch it here.
+  const dayCount = Array.isArray(raw.days) ? raw.days.length : 0;
+  console.log(
+    `[ai] generation done · model=${model} · stop_reason=${res.stop_reason} · days=${dayCount} · usage=${JSON.stringify(res.usage)}`,
+  );
+  if (res.stop_reason === "max_tokens" || dayCount === 0) {
+    throw new Error(
+      `AI output was truncated (stop_reason=${res.stop_reason}, days=${dayCount}). Try again — if it persists, the brief may have requested too many days for the current max_tokens ceiling.`,
+    );
+  }
 
   return normalize(raw);
 }
