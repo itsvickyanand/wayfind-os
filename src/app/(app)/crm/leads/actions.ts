@@ -204,7 +204,7 @@ export async function sendPortalInvite(id: string) {
   const fullLink = await portalLink(token, otp);
   const message = buildInviteMessage({
     clientName: lead.contactName,
-    curatorName: lead.owner?.name ?? "Red Letter Holidays",
+    curatorName: lead.owner?.name ?? "WayFind Trips",
     link: fullLink,
     otp,
   });

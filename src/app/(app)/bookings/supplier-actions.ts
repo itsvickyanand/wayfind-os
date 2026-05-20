@@ -88,7 +88,7 @@ export async function issuePo(bookingId: string, id: string) {
       where: { poNumber: { not: null } },
     });
     const seq = String(count + 1).padStart(3, "0");
-    poNumber = `RLH/PO/2026-27/${seq}`;
+    poNumber = `WFT/PO/2026-27/${seq}`;
   }
   await prisma.supplierBooking.update({
     where: { id },

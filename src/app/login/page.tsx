@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useActionState } from "react";
 import { loginAction } from "./actions";
 import { Button, Input, Field } from "@/components/ui";
@@ -10,37 +11,41 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen">
       {/* Brand panel */}
-      <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-sidebar p-12 text-white lg:flex">
+      <div
+        className="relative hidden w-1/2 flex-col justify-between overflow-hidden p-12 text-white lg:flex"
+        style={{ backgroundColor: "#1A2944" }}
+      >
         <div
           className="pointer-events-none absolute inset-0 opacity-40"
           style={{
             background:
-              "radial-gradient(120% 90% at 100% 0%, rgba(200,16,46,0.55) 0%, transparent 55%), radial-gradient(90% 80% at 0% 100%, rgba(184,137,59,0.35) 0%, transparent 50%)",
+              "radial-gradient(120% 90% at 100% 0%, rgba(247,147,32,0.55) 0%, transparent 55%), radial-gradient(90% 80% at 0% 100%, rgba(247,147,32,0.25) 0%, transparent 50%)",
           }}
         />
         <div className="relative flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand font-display text-xl font-bold">
-            R
-          </div>
-          <span className="font-display text-xl font-semibold">
-            RedLetter OS
-          </span>
+          <Image
+            src="/wft-logo-white.svg"
+            alt="WayFind Trips"
+            width={168}
+            height={48}
+            priority
+          />
         </div>
         <div className="relative">
-          <div className="mb-3 text-xs font-semibold uppercase tracking-[0.22em] text-white/50">
-            Bespoke Journeys, Operated Flawlessly
+          <div className="mb-3 text-xs font-semibold uppercase tracking-[0.22em] text-white/55">
+            Trips on your tips
           </div>
           <h1 className="font-display text-4xl font-semibold leading-tight">
             From inquiry to confirmed booking — one nerve centre.
           </h1>
-          <p className="mt-4 max-w-md text-sm leading-relaxed text-white/60">
-            CRM, AI itineraries, quotations, a premium client portal, finance
-            and operations — unified for Red Letter Holidays.
+          <p className="mt-4 max-w-md text-sm leading-relaxed text-white/65">
+            CRM, AI itineraries, quotations, the immersive client portal,
+            finance and operations — unified for WayFind Trips.
           </p>
         </div>
-        <div className="relative text-xs text-white/40">
-          © {new Date().getFullYear()} Red Letter Holidays Pvt. Ltd. ·
-          Gurugram, India
+        <div className="relative text-xs text-white/45">
+          © {new Date().getFullYear()} WayFind Trips Private Limited · Mumbai
+          · Port Blair
         </div>
       </div>
 
@@ -52,7 +57,7 @@ export default function LoginPage() {
               Welcome back
             </div>
             <h2 className="mt-1 font-display text-3xl font-semibold text-foreground">
-              Sign in
+              Sign in to WayFind OS
             </h2>
             <p className="mt-1.5 text-sm text-muted">
               Access the operations platform
@@ -64,7 +69,7 @@ export default function LoginPage() {
                 name="email"
                 type="email"
                 required
-                placeholder="you@redletter.test"
+                placeholder="you@wayfindtrips.com"
                 defaultValue="admin@redletter.test"
               />
             </Field>
@@ -88,7 +93,7 @@ export default function LoginPage() {
           </form>
           <div className="mt-6 rounded-lg border border-line bg-surface px-4 py-3 text-xs text-muted">
             <span className="font-medium text-foreground">Demo accounts:</span>{" "}
-            admin@ · sales@ · salesmgr@ · ops@ · finance@ redletter.test —
+            admin@ · sales@ · salesmgr@ · ops@ · finance@redletter.test —
             password{" "}
             <span className="font-mono text-foreground">password123</span>
           </div>

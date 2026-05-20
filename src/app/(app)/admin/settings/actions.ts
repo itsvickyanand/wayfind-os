@@ -25,7 +25,7 @@ export async function saveSettings(formData: FormData) {
   );
   await setSetting(
     SETTING_KEYS.invoicePrefix,
-    String(formData.get("invoice_prefix") || "RLH/2026-27"),
+    String(formData.get("invoice_prefix") || "WFT/2026-27"),
   );
   await setSetting(
     SETTING_KEYS.publicUrl,

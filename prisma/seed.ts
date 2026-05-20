@@ -72,7 +72,7 @@ async function main() {
           type: d.type,
           visaRequired: d.visaRequired ?? false,
           bestSeason: d.bestSeason,
-          description: `Curated ${d.name} experiences by Red Letter Holidays.`,
+          description: `Curated ${d.name} experiences by WayFind Trips.`,
         },
       }));
 

@@ -142,7 +142,7 @@ export default async function LeadDetailPage({
           const qr = await QRCode.toDataURL(url, { width: 256, margin: 1 });
           const message = buildInviteMessage({
             clientName: lead.contactName,
-            curatorName: lead.owner?.name ?? "Red Letter Holidays",
+            curatorName: lead.owner?.name ?? "WayFind Trips",
             link: url,
             otp: ps.otp,
           });
@@ -151,7 +151,7 @@ export default async function LeadDetailPage({
             ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(message)}`
             : `https://wa.me/?text=${encodeURIComponent(message)}`;
           const email = `mailto:${lead.email ?? ""}?subject=${encodeURIComponent(
-            "Your private journey with Red Letter Holidays",
+            "Your private journey with WayFind Trips",
           )}&body=${encodeURIComponent(message)}`;
           return {
             id: ps.id,

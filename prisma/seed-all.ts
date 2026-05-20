@@ -10,11 +10,12 @@
 import { execSync } from "node:child_process";
 
 const steps = [
-  "prisma/seed.ts",            // core seed: users, roles, masters, demo data
+  "prisma/seed.ts",              // core seed: users, roles, masters, demo data
   "prisma/seed-bali-andaman.ts", // Bali + Andaman catalogue (Hotels + Activities)
-  "prisma/seed-imagery.ts",     // image URL backfill on masters
-  "prisma/backfill-subareas.ts",// subArea tags on hotels + activities
-  "prisma/seed-brand.ts",       // brand preset, T&Cs, testimonials
+  "prisma/seed-imagery.ts",      // image URL backfill on masters
+  "prisma/backfill-subareas.ts", // subArea tags on hotels + activities
+  "prisma/seed-brand.ts",        // brand preset, T&Cs, testimonials
+  "prisma/seed-itineraries.ts",  // pre-generated demo itineraries + quotations
 ];
 
 (async () => {

@@ -106,7 +106,7 @@ export function buildInviteMessage(opts: {
   return [
     `Dear ${firstName},`,
     "",
-    "Your private journey with Red Letter Holidays is ready for your review.",
+    "Your journey with WayFind Trips is ready for your review.",
     "",
     `Open your trip portal:`,
     opts.link,
@@ -114,8 +114,8 @@ export function buildInviteMessage(opts: {
     `One-time verification code: ${opts.otp}`,
     "(valid for 7 days)",
     "",
-    `With warm regards,`,
+    `Warm regards,`,
     opts.curatorName,
-    `Red Letter Holidays`,
+    `WayFind Trips`,
   ].join("\n");
 }

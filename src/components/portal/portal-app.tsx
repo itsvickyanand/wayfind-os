@@ -480,7 +480,7 @@ function PortalAppInner({
                   R
                 </div>
                 <div className="font-display text-lg font-semibold tracking-wide">
-                  Red Letter Holidays
+                  WayFind Trips
                 </div>
               </div>
             </Reveal>
@@ -581,7 +581,7 @@ function PortalAppInner({
                 Curator
               </div>
               <div className="mt-1 font-display text-lg font-semibold text-foreground">
-                {consultant?.name ?? "Red Letter"}
+                {consultant?.name ?? "WayFind"}
               </div>
               <div className="mt-0.5 text-[11px] text-muted">
                 Your dedicated travel architect
@@ -1745,7 +1745,7 @@ function ConciergeWidget({
                 Your curator
               </div>
               <div className="font-display text-base font-semibold">
-                {consultant?.name ?? "Red Letter Concierge"}
+                {consultant?.name ?? "WayFind Concierge"}
               </div>
             </div>
           </div>
@@ -2299,7 +2299,7 @@ function BriefTab({
           On-the-ground support
         </div>
         <div className="mt-1 font-display text-2xl font-semibold">
-          24/7 with you — {consultant?.name ?? "Red Letter concierge"}.
+          24/7 with you — {consultant?.name ?? "WayFind concierge"}.
         </div>
         <p className="mt-2 max-w-xl text-sm text-background/65">
           Lost luggage, late flight, dinner whim, anything. One message and

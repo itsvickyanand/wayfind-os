@@ -121,7 +121,7 @@ export async function createManualInvoice(formData: FormData) {
   const stub = await prisma.quotation.create({
     data: {
       leadId,
-      number: `RLH/Q-INT/${Date.now().toString().slice(-6)}`,
+      number: `WFT/Q-INT/${Date.now().toString().slice(-6)}`,
       status: "internal_manual",
       lineItems: JSON.stringify([
         { category: kind, detail: description, amount: signedAmount },

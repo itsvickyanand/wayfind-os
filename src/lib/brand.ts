@@ -51,14 +51,14 @@ const WAYFIND_PRESET: Brand = {
   active: "wayfind",
   name: "WayFind Trips",
   legalName: "WAYFIND TRIPS PRIVATE LIMITED",
-  tagline: "WayFind Trips — real people. real places. ridiculously good service.",
-  website: "www.wayfindtrips.com",
+  tagline: "Trips on your tips — discover wonders with us.",
+  website: "wayfindtrips.com",
   instagram: "@wayfindtrips",
   email: "hello@wayfindtrips.com",
-  phone: "+91 7400013770 / 7400013760",
-  primaryColor: "#1a2944",
-  accentColor: "#f7941d",
-  logoUrl: null,
+  phone: "+91 7400013770",
+  primaryColor: "#1A2944",  // logo navy
+  accentColor: "#F79320",   // logo orange
+  logoUrl: "/wft-logo-white.svg",
   offices: [
     {
       label: "A & N ISLANDS",
@@ -70,8 +70,9 @@ const WAYFIND_PRESET: Brand = {
     {
       label: "MUMBAI",
       addressLines: [
-        "B128, 1st Floor EBD, Neptune Mall",
-        "Bhandup West, MH 400078",
+        "B-128, 1st Floor, Neptune Magnet Mall, EBD",
+        "Lal Bahadur Shastri Marg, Bhandup West",
+        "Mumbai, MH 400078",
       ],
     },
   ],
@@ -82,6 +83,7 @@ const WAYFIND_PRESET: Brand = {
       source: "TripAdvisor Reviews",
     },
     { label: "5-star rated", count: "242", source: "Google Reviews" },
+    { label: "Travellers served", count: "2000+", source: "WayFind Trips" },
   ],
   tripIdPrefix: "WFT",
   defaultWayfinder: { name: "Prajna Brata Kar", phone: "+91-7400013770" },

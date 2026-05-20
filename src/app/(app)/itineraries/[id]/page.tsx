@@ -89,7 +89,7 @@ export default async function ItineraryDetail({
           const qr = await QRCode.toDataURL(url, { width: 256, margin: 1 });
           const message = buildInviteMessage({
             clientName: it.lead.contactName,
-            curatorName: "Red Letter Holidays",
+            curatorName: "WayFind Trips",
             link: url,
             otp: ps.otp,
           });
@@ -99,7 +99,7 @@ export default async function ItineraryDetail({
             ? `https://wa.me/${digits}?text=${encodeURIComponent(message)}`
             : `https://wa.me/?text=${encodeURIComponent(message)}`;
           const email = `mailto:${it.lead.email ?? ""}?subject=${encodeURIComponent(
-            "Your private journey with Red Letter Holidays",
+            "Your private journey with WayFind Trips",
           )}&body=${encodeURIComponent(message)}`;
           return {
             id: ps.id,

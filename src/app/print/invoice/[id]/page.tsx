@@ -50,7 +50,7 @@ export default async function InvoicePrint({
       <div className="mb-6 flex items-start justify-between border-b-4 border-[#c8102e] pb-4">
         <div>
           <div className="text-2xl font-bold text-[#c8102e]">
-            Red Letter Holidays Pvt. Ltd.
+            WayFind Trips Pvt. Ltd.
           </div>
           <div className="text-sm text-zinc-500">
             M3M Cosmopolitan, Sector-66, Gurugram, Haryana
@@ -136,7 +136,7 @@ export default async function InvoicePrint({
 
       <div className="mt-10 text-xs text-zinc-400">
         This is a computer-generated document. Subject to Gurugram
-        jurisdiction. © Red Letter Holidays Pvt. Ltd.
+        jurisdiction. © WayFind Trips Pvt. Ltd.
       </div>
     </div>
   );

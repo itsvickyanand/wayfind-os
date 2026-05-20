@@ -14,7 +14,7 @@ const DISCOUNT_THRESHOLD_PCT = 10;
 async function nextQuotationNumber() {
   const count = await prisma.quotation.count();
   const seq = String(count + 1).padStart(3, "0");
-  return `RLH/Q/2026-27/${seq}`;
+  return `WFT/Q/2026-27/${seq}`;
 }
 
 export async function createQuotationFromItinerary(itineraryId: string) {

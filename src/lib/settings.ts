@@ -24,7 +24,7 @@ export const SETTING_KEYS = {
 
 export const DEFAULTS: Record<string, string> = {
   [SETTING_KEYS.anthropicModel]: "claude-opus-4-6",
-  [SETTING_KEYS.invoicePrefix]: "RLH/2026-27",
+  [SETTING_KEYS.invoicePrefix]: "WFT/2026-27",
   [SETTING_KEYS.whatsappProvider]: "none",
   [SETTING_KEYS.docusignOauthHost]: "account-d.docusign.net",
 };

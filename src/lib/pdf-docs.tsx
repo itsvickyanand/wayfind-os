@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
   hr: { borderBottomWidth: 1, borderBottomColor: LINE, marginVertical: 6 },
 });
 
-const COMPANY_NAME = "Red Letter Holidays Pvt. Ltd.";
+const COMPANY_NAME = "WayFind Trips Pvt. Ltd.";
 const COMPANY_ADDR = "M3M Cosmopolitan, Sector-66, Gurugram, Haryana, India";
 
 function Header() {
@@ -446,7 +446,7 @@ export function PurchaseOrderPdf({
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 9, color: MUTED }}>
-              For Red Letter Holidays
+              For WayFind Trips
             </Text>
             <View
               style={{
@@ -461,7 +461,7 @@ export function PurchaseOrderPdf({
           </View>
         </View>
 
-        <Footer note="This PO is governed by the master service agreement between Red Letter Holidays and the supplier." />
+        <Footer note="This PO is governed by the master service agreement between WayFind Trips and the supplier." />
       </Page>
     </Document>
   );

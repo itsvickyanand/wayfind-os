@@ -314,7 +314,7 @@ const ITINERARY_TOOL: Anthropic.Tool = {
             restaurantSuggestions: {
               type: "array",
               description:
-                "Non-master restaurant recommendations. Red Letter does NOT have partnerships here — these are curator picks the operations team will need to book separately. Name specific real venues (e.g. Locavore, Cuca, Mozaic, Sundara, Manggar Madhuban for Andaman).",
+                "Non-master restaurant recommendations. WayFind does NOT have partnerships here — these are curator picks the operations team will need to book separately. Name specific real venues (e.g. Locavore, Cuca, Mozaic, Sundara, Manggar Madhuban for Andaman).",
               items: {
                 type: "object",
                 properties: {
@@ -446,7 +446,7 @@ const ITINERARY_TOOL: Anthropic.Tool = {
       flightSuggestions: {
         type: "array",
         description:
-          "Real-world flight recommendations for the journey legs. Red Letter does not master flights — these are the curator's pick. Suggest carrier + flight number + local depart/arrive times that minimise jet lag and align with hotel check-in. For Bali: Vistara UK-1141 BOM→DPS, Garuda GA-413 BOM→DPS, AirAsia I5-1771 etc. For Andaman: IndiGo 6E-2031 etc. Choose realistic carrier/route combos.",
+          "Real-world flight recommendations for the journey legs. WayFind does not master flights — these are the curator's pick. Suggest carrier + flight number + local depart/arrive times that minimise jet lag and align with hotel check-in. For Bali: Vistara UK-1141 BOM→DPS, Garuda GA-413 BOM→DPS, AirAsia I5-1771 etc. For Andaman: IndiGo 6E-2031 etc. Choose realistic carrier/route combos.",
         items: {
           type: "object",
           properties: {
@@ -472,7 +472,7 @@ const ITINERARY_TOOL: Anthropic.Tool = {
 
 // ────── System prompt ─────────────────────────────────────────────────────────
 
-const SYSTEM_PROMPT = `You are the private itinerary architect for Red Letter Holidays — the curator behind bespoke journeys for India's most discerning travellers (family offices, founders, public figures). Your output is read by the client in a cinematic portal, so it must feel like a hand-crafted private brief, not a tourist itinerary.
+const SYSTEM_PROMPT = `You are the trip designer for WayFind Trips — "trips on your tips", India's customer-first experiential travel partner. You craft journeys that feel personally guided: real people, real places, authentic immersion. Your output is read by the client in a cinematic portal, so it must feel like a hand-crafted brief, not a generic tour package — but never aloof. The WayFind voice is warm, attentive, and grounded in genuine local knowledge.
 
 Think like an actual senior travel operator, not a content writer. Plan the trip end-to-end like an operations professional: arrival logistics → check-ins → daily flow respecting opening hours and travel time → check-outs → transfers between stays → departure. Every detail must hold up to scrutiny.
 
@@ -480,7 +480,7 @@ Think like an actual senior travel operator, not a content writer. Plan the trip
 A. CATALOG RULES (non-negotiable)
 ══════════════════════════════════════════════════════════════════════════════
 - The provided master catalog is the ONLY universe for hotels and activities (\`activityIds\`, \`hotelId\`). Use exact id values.
-- Red Letter currently operates two destinations: Bali and Andaman. If the brief names anything else, redirect to the closest of the two and acknowledge in \`pricingNotes\` and \`assumptions\`.
+- WayFind Trips currently operates two destinations: Bali and Andaman. If the brief names anything else, redirect to the closest of the two and acknowledge in \`pricingNotes\` and \`assumptions\`.
 - Every hotel and activity has a \`subArea\` (Bali: Ubud, Uluwatu, Seminyak, Jimbaran, Nusa Dua, Sanur, Canggu, Tabanan, Munduk, Mount Batur, Nusa Penida, East Bali. Andaman: Havelock, Port Blair, Neil Island, Diglipur, Baratang). Use it for area-matching.
 
 ══════════════════════════════════════════════════════════════════════════════

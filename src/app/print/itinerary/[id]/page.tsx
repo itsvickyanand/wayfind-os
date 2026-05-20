@@ -32,7 +32,7 @@ export default async function ItineraryPrint({
       <div className="mb-6 flex items-start justify-between border-b-4 border-[#c8102e] pb-4">
         <div>
           <div className="text-3xl font-bold text-[#c8102e]">
-            Red Letter Holidays
+            WayFind Trips
           </div>
           <div className="text-sm text-zinc-500">
             Bespoke Journeys · Gurugram, India
@@ -108,7 +108,7 @@ export default async function ItineraryPrint({
 
       <div className="mt-8 border-t pt-4 text-xs text-zinc-400">
         This itinerary is indicative and subject to availability at the time of
-        booking. © Red Letter Holidays Pvt. Ltd.
+        booking. © WayFind Trips Pvt. Ltd.
       </div>
     </div>
   );

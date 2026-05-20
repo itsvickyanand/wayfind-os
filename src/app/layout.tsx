@@ -24,8 +24,8 @@ const hankenGrotesk = Hanken_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "RedLetter OS",
-  description: "Integrated Operations Platform for Red Letter Holidays",
+  title: "WayFind OS",
+  description: "Integrated Operations Platform for WayFind Trips",
 };
 
 export default function RootLayout({

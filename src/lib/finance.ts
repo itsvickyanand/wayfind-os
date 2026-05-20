@@ -45,7 +45,7 @@ export function computeGst(
 
 export async function nextInvoiceNumber(kind: "invoice" | "proforma" | "credit") {
   const prefix =
-    (await getSetting(SETTING_KEYS.invoicePrefix)) || "RLH/2026-27";
+    (await getSetting(SETTING_KEYS.invoicePrefix)) || "WFT/2026-27";
   const tag =
     kind === "proforma" ? "PRO" : kind === "credit" ? "CRN" : "INV";
   const count = await prisma.invoice.count();

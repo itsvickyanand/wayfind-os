@@ -184,7 +184,7 @@ export async function GET(
       React.createElement(
         View,
         { style: s.bar },
-        React.createElement(Text, { style: s.brand }, "Red Letter Holidays"),
+        React.createElement(Text, { style: s.brand }, "WayFind Trips"),
         React.createElement(
           Text,
           { style: s.sub },
@@ -340,7 +340,7 @@ export async function GET(
           React.createElement(
             Text,
             null,
-            `${curator?.name ?? "Red Letter concierge"}`,
+            `${curator?.name ?? "WayFind concierge"}`,
           ),
           curator?.phone
             ? React.createElement(
@@ -361,7 +361,7 @@ export async function GET(
       React.createElement(
         Text,
         { style: s.footer, fixed: true },
-        `Red Letter Holidays Pvt. Ltd. - prepared for ${booking.lead.contactName}`,
+        `WayFind Trips Pvt. Ltd. - prepared for ${booking.lead.contactName}`,
       ),
     ),
   );

@@ -32,7 +32,7 @@ export default async function QuotationPrint({
       <div className="mb-6 flex items-start justify-between border-b-4 border-[#c8102e] pb-4">
         <div>
           <div className="text-3xl font-bold text-[#c8102e]">
-            Red Letter Holidays
+            WayFind Trips
           </div>
           <div className="text-sm text-zinc-500">
             M3M Cosmopolitan, Sector-66, Gurugram, Haryana
@@ -96,7 +96,7 @@ export default async function QuotationPrint({
       <div className="mt-10 text-xs text-zinc-400">
         Payment schedule: 25% advance on confirmation, 50% 30 days before
         travel, balance before departure. Prices subject to availability and
-        currency fluctuation. © Red Letter Holidays Pvt. Ltd.
+        currency fluctuation. © WayFind Trips Pvt. Ltd.
       </div>
     </div>
   );

@@ -118,15 +118,15 @@ export function Sidebar({
         )}
       >
       <div className="flex items-center gap-3 px-5 py-5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand font-display text-lg font-bold text-white">
-          R
-        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/wft-logo-white.svg"
+          alt="WayFind Trips"
+          className="h-7 w-auto"
+        />
         <div className="min-w-0 flex-1">
-          <div className="font-display text-lg font-semibold leading-none text-white">
-            RedLetter OS
-          </div>
-          <div className="mt-1 text-[11px] tracking-wide text-sidebar-muted">
-            Red Letter Holidays
+          <div className="text-[11px] tracking-wide text-sidebar-muted">
+            WayFind OS
           </div>
         </div>
         <button
