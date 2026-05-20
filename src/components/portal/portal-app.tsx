@@ -1,0 +1,2358 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import {
+  Sun,
+  Sunset,
+  Moon,
+  Sparkles,
+  CheckCircle2,
+  Phone,
+  Mail,
+  MessageCircle,
+  Plane,
+  Hotel as HotelIcon,
+  MapPin,
+} from "lucide-react";
+import { cover } from "@/lib/cover";
+import { CinematicGallery, ThumbnailStrip } from "@/components/portal/gallery";
+import { Reveal, ParallaxImage, CountUp } from "@/components/portal/motion";
+
+type Hotel = {
+  id: string;
+  name: string;
+  destinationId: string;
+  starRating: number;
+  contractedRate: number;
+  amenities?: string | null;
+  roomTypes?: string | null;
+  imageUrls?: string | null;
+};
+type Activity = {
+  id: string;
+  name: string;
+  destinationId: string;
+  priceAdult: number;
+  priceChild: number;
+  description?: string | null;
+  duration?: string | null;
+  imageUrls?: string | null;
+};
+type RestaurantSuggestion = {
+  name: string;
+  subArea: string;
+  cuisine: string;
+  why: string;
+  reservationNote?: string;
+};
+type ExternalSuggestion = {
+  type: string;
+  name: string;
+  subArea?: string;
+  why: string;
+};
+type SignatureMoment = { stay: string; moment: string; why: string };
+type AlternateOption = { dayNumber: number; swap: string; reason: string };
+type FlightSuggestion = {
+  leg: string;
+  carrier: string;
+  flightNumber: string;
+  depart: string;
+  arrive: string;
+  durationHrs?: number;
+  note?: string;
+};
+type Day = {
+  id: string;
+  dayNumber: number;
+  dayTitle: string;
+  destinationId: string | null;
+  destinationName: string;
+  hotelId: string | null;
+  activityIds: string[];
+  morning: string;
+  afternoon: string;
+  evening: string;
+  meals: string;
+  notes: string;
+  pacingTag?: string;
+  restaurantSuggestions?: RestaurantSuggestion[];
+  externalSuggestions?: ExternalSuggestion[];
+};
+
+function parseImages(json: string | null | undefined): string[] {
+  if (!json) return [];
+  try {
+    const arr = JSON.parse(json);
+    return Array.isArray(arr) ? arr.filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+type Consultant =
+  | {
+      name: string;
+      email: string | null;
+      phone: string | null;
+    }
+  | null
+  | undefined;
+
+type Props = {
+  token: string;
+  lead: { name: string; adults: number; children: number; infants: number };
+  itinerary: {
+    id: string;
+    title: string;
+    subtitle: string;
+    narrative: string;
+    version: number;
+    status: string;
+    totalPrice: number;
+    days: Day[];
+    signatureMoments?: SignatureMoment[];
+    preDepartureChecklist?: string[];
+    alternates?: AlternateOption[];
+    flightSuggestions?: FlightSuggestion[];
+  };
+  masters: {
+    hotels: Hotel[];
+    activities: Activity[];
+    markupPercent: number;
+    gstRate: number;
+    multiplier: number;
+  };
+  quotationTotal: number;
+  documents: {
+    id: string;
+    name: string;
+    type: string;
+    url: string;
+    source: string;
+  }[];
+  messages: { id: string; sender: string; body: string; at: string }[];
+  approved: boolean;
+  consultant?: Consultant;
+  submitChanges?: (
+    token: string,
+    itineraryId: string,
+    payloadJson: string,
+  ) => Promise<void>;
+  approve?: (token: string, itineraryId: string) => Promise<void>;
+  sendMessage?: (token: string, formData: FormData) => Promise<void>;
+  uploadDoc?: (token: string, formData: FormData) => Promise<void>;
+  destinationCovers?: Record<string, { name: string; coverUrl: string | null }>;
+  booking?: {
+    id: string;
+    npsRating: number | null;
+    status: string;
+    departureDate?: string | null;
+    returnDate?: string | null;
+  } | null;
+  supplierBookings?: {
+    id: string;
+    service: string;
+    supplierName: string;
+    confirmationNumber: string | null;
+    status: string;
+    fromDate: string | null;
+    toDate: string | null;
+    contactPerson: string | null;
+    contactPhone: string | null;
+  }[];
+  travellers?: {
+    firstName: string;
+    lastName: string;
+    type: string;
+    passportNumber: string | null;
+    passportExpiry: string | null;
+  }[];
+  destinationNotes?: {
+    name: string;
+    weather: string;
+    currency: string;
+    voltage: string;
+    language: string;
+    timezone: string;
+    emergency: string;
+    customs: string;
+  }[];
+  submitNps?: (
+    token: string,
+    bookingId: string,
+    formData: FormData,
+  ) => Promise<void>;
+};
+
+const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
+const usd = (n: number, fx = 83) =>
+  "$" + Math.round(n / fx).toLocaleString("en-US");
+
+export function PortalApp(props: Props) {
+  return <PortalAppInner {...props} />;
+}
+
+function PortalAppInner({
+  token,
+  lead,
+  itinerary,
+  masters,
+  quotationTotal,
+  documents,
+  messages,
+  approved,
+  consultant,
+  submitChanges,
+  approve,
+  sendMessage,
+  uploadDoc,
+  destinationCovers = {},
+  booking,
+  supplierBookings = [],
+  travellers = [],
+  destinationNotes = [],
+  submitNps,
+}: Props) {
+  const [tab, setTab] = useState<
+    "itinerary" | "refinements" | "brief" | "documents" | "messages"
+  >("itinerary");
+
+  const daysUntilDeparture = (() => {
+    if (!booking?.departureDate) return null;
+    const dep = new Date(booking.departureDate);
+    return Math.ceil((dep.getTime() - Date.now()) / 86400000);
+  })();
+  const briefActive =
+    daysUntilDeparture !== null && daysUntilDeparture <= 14 && daysUntilDeparture >= -2;
+  const [pax, setPax] = useState({
+    adults: lead.adults,
+    children: lead.children,
+  });
+  const [sel, setSel] = useState<
+    Record<string, { hotelId: string | null; activityIds: string[] }>
+  >(
+    Object.fromEntries(
+      itinerary.days.map((d) => [
+        d.id,
+        { hotelId: d.hotelId, activityIds: [...d.activityIds] },
+      ]),
+    ),
+  );
+  const [note, setNote] = useState("");
+  const [pending, startTransition] = useTransition();
+  const [submitted, setSubmitted] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [conciergeOpen, setConciergeOpen] = useState(false);
+
+  const hotelMap = useMemo(
+    () => new Map(masters.hotels.map((h) => [h.id, h])),
+    [masters.hotels],
+  );
+  const actMap = useMemo(
+    () => new Map(masters.activities.map((a) => [a.id, a])),
+    [masters.activities],
+  );
+
+  function priceFor(
+    selection: Record<string, { hotelId: string | null; activityIds: string[] }>,
+    p: { adults: number; children: number },
+  ) {
+    const rooms = Math.max(1, Math.ceil((p.adults + p.children) / 2));
+    let cost = 0;
+    for (const d of itinerary.days) {
+      const s = selection[d.id];
+      if (s?.hotelId && hotelMap.has(s.hotelId)) {
+        cost += hotelMap.get(s.hotelId)!.contractedRate * rooms;
+      }
+      for (const aid of s?.activityIds ?? []) {
+        const a = actMap.get(aid);
+        if (a) cost += a.priceAdult * p.adults + a.priceChild * p.children;
+      }
+    }
+    const markup = (cost * masters.markupPercent) / 100;
+    const base = (cost + markup) * masters.multiplier;
+    const tax = (base * masters.gstRate) / 100;
+    return Math.round(base + tax);
+  }
+
+  const baseline = useMemo(
+    () =>
+      priceFor(
+        Object.fromEntries(
+          itinerary.days.map((d) => [
+            d.id,
+            { hotelId: d.hotelId, activityIds: d.activityIds },
+          ]),
+        ),
+        { adults: lead.adults, children: lead.children },
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const current = priceFor(sel, pax);
+  const delta = current - baseline;
+
+  const dirty =
+    delta !== 0 ||
+    note.trim() !== "" ||
+    pax.adults !== lead.adults ||
+    pax.children !== lead.children;
+
+  function buildPayload() {
+    const changes: {
+      changeType: string;
+      details: Record<string, unknown>;
+      priceDelta: number;
+    }[] = [];
+
+    for (const d of itinerary.days) {
+      const s = sel[d.id];
+      if (s.hotelId !== d.hotelId) {
+        changes.push({
+          changeType: "swap_hotel",
+          details: {
+            day: d.dayNumber,
+            from: d.hotelId ? hotelMap.get(d.hotelId)?.name : "None",
+            to: s.hotelId ? hotelMap.get(s.hotelId)?.name : "None",
+          },
+          priceDelta: 0,
+        });
+      }
+      const added = s.activityIds.filter((x) => !d.activityIds.includes(x));
+      const removed = d.activityIds.filter((x) => !s.activityIds.includes(x));
+      if (added.length || removed.length) {
+        changes.push({
+          changeType: "modify_activities",
+          details: {
+            day: d.dayNumber,
+            added: added.map((x) => actMap.get(x)?.name),
+            removed: removed.map((x) => actMap.get(x)?.name),
+          },
+          priceDelta: 0,
+        });
+      }
+    }
+    if (pax.adults !== lead.adults || pax.children !== lead.children) {
+      changes.push({
+        changeType: "adjust_pax",
+        details: { adults: pax.adults, children: pax.children },
+        priceDelta: 0,
+      });
+    }
+    if (note.trim()) {
+      changes.push({
+        changeType: "note",
+        details: { text: note.trim() },
+        priceDelta: 0,
+      });
+    }
+    if (changes.length) {
+      changes[0].priceDelta = delta;
+    }
+    return JSON.stringify(changes);
+  }
+
+  function onSubmitChanges() {
+    if (!submitChanges || !dirty) return;
+    startTransition(async () => {
+      await submitChanges(token, itinerary.id, buildPayload());
+      setSubmitted(true);
+    });
+  }
+
+  function onApprove() {
+    if (!approve) return;
+    startTransition(async () => {
+      await approve(token, itinerary.id);
+      setApproving(false);
+    });
+  }
+
+  const heroDest = itinerary.days[0]?.destinationId
+    ? destinationCovers[itinerary.days[0].destinationId!]
+    : undefined;
+  const heroCover = cover(
+    heroDest?.name || itinerary.title || "trip",
+    heroDest?.coverUrl,
+  );
+
+  const consultantInitials =
+    consultant?.name
+      ?.split(" ")
+      .map((p) => p[0])
+      .slice(0, 2)
+      .join("")
+      .toUpperCase() ?? "RL";
+
+  // Derived: unique destinations across days
+  const destSet = new Set<string>();
+  for (const d of itinerary.days)
+    if (d.destinationName) destSet.add(d.destinationName);
+  const destinations = Array.from(destSet);
+
+  // Build a list of distinct hotels for the inclusions strip
+  const stays = Array.from(
+    new Set(
+      itinerary.days
+        .map((d) => d.hotelId && hotelMap.get(d.hotelId)?.name)
+        .filter(Boolean),
+    ),
+  );
+
+  return (
+    <div className="relative">
+      {/* ────────────────────  CINEMATIC HERO  ──────────────────── */}
+      <section className="relative">
+        <div className="relative h-[92vh] min-h-[640px] w-full overflow-hidden bg-sidebar text-white">
+          {/* Parallax cover image (uses the destination's verified URL) */}
+          {heroDest?.coverUrl ? (
+            <ParallaxImage
+              src={heroDest.coverUrl}
+              className="absolute inset-0"
+              speed={0.22}
+            />
+          ) : (
+            <div
+              className="absolute inset-0"
+              style={{
+                ...heroCover.style,
+                backgroundSize: "cover",
+                backgroundPosition: "center",
+              }}
+            />
+          )}
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                "linear-gradient(180deg, rgba(20,17,15,0.20) 0%, rgba(20,17,15,0.10) 35%, rgba(20,17,15,0.92) 100%)",
+            }}
+          />
+
+          {/* Top bar */}
+          <div className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-7 lg:px-12">
+            <Reveal delay={120} y={-12}>
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-md bg-brand font-display text-base font-bold">
+                  R
+                </div>
+                <div className="font-display text-lg font-semibold tracking-wide">
+                  Red Letter Holidays
+                </div>
+              </div>
+            </Reveal>
+            <Reveal delay={120} y={-12}>
+              <div className="hidden items-center gap-3 text-[10px] uppercase tracking-[0.4em] text-white/55 sm:flex">
+                <span className="h-px w-10 bg-white/30" />
+                Private · Confidential
+              </div>
+            </Reveal>
+          </div>
+
+          {/* Headline block, staggered */}
+          <div className="relative z-10 mx-auto flex h-[calc(92vh-120px)] min-h-[520px] w-full max-w-6xl flex-col justify-end px-6 pb-24 lg:px-12 lg:pb-32">
+            <Reveal delay={250}>
+              <div className="mb-5 flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.5em] text-white/60">
+                <span className="h-px w-10 bg-white/40" />
+                Privately curated for
+              </div>
+            </Reveal>
+            <Reveal delay={450}>
+              <h1 className="font-display text-5xl font-semibold leading-[0.95] sm:text-6xl lg:text-[5.5rem]">
+                {lead.name}
+              </h1>
+            </Reveal>
+            <Reveal delay={700}>
+              <div className="mt-6 max-w-2xl font-display text-2xl italic leading-snug text-white/90 sm:text-3xl">
+                {itinerary.title}
+              </div>
+            </Reveal>
+            {itinerary.subtitle && (
+              <Reveal delay={900}>
+                <div className="mt-3 max-w-2xl text-sm leading-relaxed text-white/65 sm:text-base">
+                  {itinerary.subtitle}
+                </div>
+              </Reveal>
+            )}
+            <Reveal delay={1100}>
+              <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] uppercase tracking-[0.32em] text-white/70">
+                {destinations.map((d, i) => (
+                  <span key={d} className="flex items-center gap-2">
+                    {i > 0 && <span className="h-px w-4 bg-white/30" />}
+                    {d}
+                  </span>
+                ))}
+                <span className="h-px w-4 bg-white/30" />
+                <span>{itinerary.days.length} Days</span>
+                <span className="h-px w-4 bg-white/30" />
+                <span>
+                  {lead.adults} Adult{lead.adults === 1 ? "" : "s"}
+                  {lead.children ? `, ${lead.children} Children` : ""}
+                </span>
+              </div>
+            </Reveal>
+          </div>
+
+          {/* Scroll cue */}
+          <div className="absolute inset-x-0 bottom-6 z-10 flex justify-center">
+            <div className="flex flex-col items-center gap-2 text-[10px] uppercase tracking-[0.4em] text-white/55">
+              <span>Scroll</span>
+              <span className="h-10 w-px overflow-hidden bg-white/15">
+                <span className="rl-cue block h-3 w-px bg-white/80" />
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Editorial summary band — quieter than the four-plate strip */}
+        <div className="relative border-b border-line bg-background">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-baseline gap-x-12 gap-y-3 px-6 py-7 lg:px-12">
+            <div>
+              <div className="text-[10px] uppercase tracking-[0.32em] text-muted">
+                Investment
+              </div>
+              <div
+                className="mt-1 font-display text-3xl font-semibold"
+                style={{
+                  background:
+                    "linear-gradient(90deg, var(--brand) 0%, var(--gold) 100%)",
+                  WebkitBackgroundClip: "text",
+                  WebkitTextFillColor: "transparent",
+                  backgroundClip: "text",
+                }}
+              >
+                <CountUp
+                  value={quotationTotal}
+                  format={(n) =>
+                    "₹" + Math.round(n).toLocaleString("en-IN")
+                  }
+                />
+              </div>
+              <div className="mt-0.5 text-[11px] text-muted">
+                approx {usd(quotationTotal)} · all-inclusive
+              </div>
+            </div>
+            <span className="hidden h-12 w-px bg-line md:block" />
+            <div>
+              <div className="text-[10px] uppercase tracking-[0.32em] text-muted">
+                Curator
+              </div>
+              <div className="mt-1 font-display text-lg font-semibold text-foreground">
+                {consultant?.name ?? "Red Letter"}
+              </div>
+              <div className="mt-0.5 text-[11px] text-muted">
+                Your dedicated travel architect
+              </div>
+            </div>
+            <span className="hidden h-12 w-px bg-line md:block" />
+            <div>
+              <div className="text-[10px] uppercase tracking-[0.32em] text-muted">
+                Version
+              </div>
+              <div className="mt-1 font-display text-lg font-semibold text-foreground">
+                v{itinerary.version}
+              </div>
+              <div className="mt-0.5 text-[11px] text-muted">
+                {approved ? "Confirmed" : itinerary.status.replace(/_/g, " ")}
+              </div>
+            </div>
+            <span className="hidden h-12 w-px bg-line md:block" />
+            <div className="ml-auto">
+              <div className="text-[10px] uppercase tracking-[0.32em] text-muted">
+                Status
+              </div>
+              <div
+                className={`mt-1 font-display text-lg font-semibold ${
+                  approved ? "text-green-700" : "text-brand"
+                }`}
+              >
+                {approved ? "Trip Confirmed" : "Awaiting your review"}
+              </div>
+              <div className="mt-0.5 text-[11px] text-muted">
+                {approved ? "Operations engaged" : "Reply when ready"}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ────────────────────  BODY  ──────────────────── */}
+      <div className="mx-auto max-w-6xl px-4 pb-16 pt-10 sm:px-6 lg:px-12">
+        {/* Your Story — AI-generated editorial intro */}
+        {itinerary.narrative && (
+          <section className="mb-14 grid grid-cols-1 gap-10 lg:grid-cols-[1fr_auto] lg:items-end">
+            <div>
+              <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.32em] text-muted">
+                Your Story
+              </div>
+              <div className="space-y-4 font-display text-xl leading-relaxed text-foreground sm:text-2xl">
+                {itinerary.narrative.split(/\n\n+/).map((para, i) => (
+                  <p key={i}>{para}</p>
+                ))}
+              </div>
+            </div>
+            <div className="hidden text-[10px] uppercase tracking-[0.32em] text-muted lg:block">
+              — {consultant?.name ?? "Your curator"}
+            </div>
+          </section>
+        )}
+
+        {approved && (
+          <SealedBanner clientName={lead.name} consultant={consultant} />
+        )}
+
+        {booking && submitNps && booking.npsRating === null && (
+          <NpsBlock
+            token={token}
+            bookingId={booking.id}
+            action={submitNps}
+            clientName={lead.name}
+          />
+        )}
+        {booking?.npsRating !== null && booking?.npsRating !== undefined && (
+          <div className="mb-10 rounded-2xl border border-line bg-surface px-6 py-5 text-sm text-muted">
+            Thank you for sharing your feedback —{" "}
+            <span className="font-semibold text-brand">
+              {booking.npsRating}/10
+            </span>{" "}
+            recorded. Mr/Ms {lead.name.split(" ")[0]}, it has been our absolute
+            privilege.
+          </div>
+        )}
+
+        {/* Tabs — magazine section nav */}
+        <div className="sticky top-0 z-30 -mx-4 mb-10 border-b border-line bg-background/85 px-4 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-12 lg:px-12">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-2">
+          {(
+            [
+              ["itinerary", "Your Journey"],
+              ["refinements", "Refinements"],
+              ["brief", "Departure Brief"],
+              ["documents", "Document Vault"],
+              ["messages", "Concierge Chat"],
+            ] as const
+          ).map(([k, label]) => {
+            const isBrief = k === "brief";
+            const highlight = isBrief && briefActive;
+            const active = tab === k;
+            return (
+              <button
+                key={k}
+                onClick={() => setTab(k)}
+                className={`relative py-4 text-[11px] font-medium uppercase tracking-[0.32em] transition-colors duration-300 ${
+                  active
+                    ? "text-foreground"
+                    : highlight
+                      ? "text-brand"
+                      : "text-muted hover:text-foreground"
+                }`}
+              >
+                {label}
+                <span
+                  className={`absolute inset-x-0 bottom-0 h-px origin-left bg-foreground transition-transform duration-500 ease-out ${
+                    active ? "scale-x-100" : "scale-x-0"
+                  }`}
+                />
+                {highlight && !active && (
+                  <span className="absolute -right-2 top-3 inline-flex h-1.5 w-1.5 rounded-full bg-brand" />
+                )}
+              </button>
+            );
+          })}
+          </div>
+        </div>
+
+        {tab === "itinerary" && (
+          <>
+            {/* INCLUSIONS STRIP */}
+            <section className="mb-12">
+              <Eyebrow>What we have arranged</Eyebrow>
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {stays.length > 0 && (
+                  <Inclusion
+                    icon={<HotelIcon className="h-4 w-4" />}
+                    title="Curated stays"
+                    desc={stays.join(" · ")}
+                  />
+                )}
+                <Inclusion
+                  icon={<Plane className="h-4 w-4" />}
+                  title="Private transfers"
+                  desc="SUV airport transfers and chauffeured ground movement throughout."
+                />
+                <Inclusion
+                  icon={<Sparkles className="h-4 w-4" />}
+                  title="Signature experiences"
+                  desc="Hand-picked activities woven into the rhythm of each day."
+                />
+                <Inclusion
+                  icon={<CheckCircle2 className="h-4 w-4" />}
+                  title="Daily breakfast"
+                  desc="Long breakfasts served in your villa or by the pool, on your schedule."
+                />
+                <Inclusion
+                  icon={<MessageCircle className="h-4 w-4" />}
+                  title="24/7 concierge"
+                  desc={`${consultant?.name ?? "Your curator"} is on call from the moment you depart until you return home.`}
+                />
+                <Inclusion
+                  icon={<MapPin className="h-4 w-4" />}
+                  title="Local fixers"
+                  desc="On-ground partners for restaurant reservations, last-minute bookings, anything you need."
+                />
+              </div>
+            </section>
+
+            {/* STAY SPREADS — group consecutive same-hotel days as one stay */}
+            <section className="space-y-16">
+              <Eyebrow>Your stays</Eyebrow>
+              {(() => {
+                const stays: {
+                  hotel: Hotel | null;
+                  days: Day[];
+                  destinationName: string;
+                  destinationId: string | null;
+                }[] = [];
+                for (const d of itinerary.days) {
+                  const last = stays[stays.length - 1];
+                  const sameHotel =
+                    last && (last.hotel?.id ?? null) === (d.hotelId ?? null);
+                  if (sameHotel) {
+                    last.days.push(d);
+                  } else {
+                    stays.push({
+                      hotel: d.hotelId ? hotelMap.get(d.hotelId) ?? null : null,
+                      days: [d],
+                      destinationName: d.destinationName,
+                      destinationId: d.destinationId,
+                    });
+                  }
+                }
+                return stays.map((s, i) => (
+                  <Reveal key={i} y={32}>
+                    <StaySpread
+                      index={i + 1}
+                      stay={s}
+                      actMap={actMap}
+                      destinationCovers={destinationCovers}
+                    />
+                  </Reveal>
+                ));
+              })()}
+            </section>
+
+            {/* GETTING THERE — flight suggestions (non-master) */}
+            {itinerary.flightSuggestions && itinerary.flightSuggestions.length > 0 && (
+              <section className="mt-16">
+                <Eyebrow>Getting there</Eyebrow>
+                <p className="mt-2 max-w-2xl text-sm text-muted">
+                  Suggested flights our curator recommends for this journey. We
+                  will book these for you on confirmation, or you can hold them
+                  privately.
+                </p>
+                <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {itinerary.flightSuggestions.map((f, i) => (
+                    <Reveal key={i} y={20}>
+                      <div className="rounded-2xl border border-line bg-surface p-5">
+                        <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.24em] text-muted">
+                          <Plane className="h-3 w-3" />
+                          {f.leg}
+                        </div>
+                        <div className="mt-3 font-display text-xl text-foreground">
+                          {f.carrier} {f.flightNumber}
+                        </div>
+                        <div className="mt-2 flex items-baseline gap-3 text-sm">
+                          <span className="font-mono text-foreground">{f.depart}</span>
+                          <span className="text-muted">→</span>
+                          <span className="font-mono text-foreground">{f.arrive}</span>
+                          {f.durationHrs ? (
+                            <span className="text-xs text-muted">
+                              · {f.durationHrs}h
+                            </span>
+                          ) : null}
+                        </div>
+                        {f.note ? (
+                          <div className="mt-3 text-xs italic text-muted">
+                            {f.note}
+                          </div>
+                        ) : null}
+                      </div>
+                    </Reveal>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* SIGNATURE MOMENTS */}
+            {itinerary.signatureMoments && itinerary.signatureMoments.length > 0 && (
+              <section className="mt-16">
+                <Eyebrow>Signature moments</Eyebrow>
+                <p className="mt-2 max-w-2xl text-sm text-muted">
+                  The hand-crafted experiences that define this journey.
+                </p>
+                <div className="mt-5 space-y-4">
+                  {itinerary.signatureMoments.map((m, i) => (
+                    <Reveal key={i} y={20}>
+                      <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+                        <div className="border-l-2 border-brand px-6 py-5">
+                          <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-muted">
+                            {m.stay}
+                          </div>
+                          <div className="mt-2 font-display text-2xl text-foreground">
+                            {m.moment}
+                          </div>
+                          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
+                            {m.why}
+                          </p>
+                        </div>
+                      </div>
+                    </Reveal>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* PRE-DEPARTURE CHECKLIST */}
+            {itinerary.preDepartureChecklist &&
+              itinerary.preDepartureChecklist.length > 0 && (
+                <section className="mt-16">
+                  <Eyebrow>Before you fly</Eyebrow>
+                  <div className="mt-5 grid grid-cols-1 gap-2 md:grid-cols-2">
+                    {itinerary.preDepartureChecklist.map((item, i) => (
+                      <div
+                        key={i}
+                        className="flex items-start gap-3 rounded-xl border border-line bg-surface p-4"
+                      >
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
+                        <span className="text-sm text-foreground">{item}</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+            {/* ALTERNATES */}
+            {itinerary.alternates && itinerary.alternates.length > 0 && (
+              <section className="mt-16">
+                <Eyebrow>Flexible alternates</Eyebrow>
+                <p className="mt-2 max-w-2xl text-sm text-muted">
+                  Easy swaps if your mood, weather, or schedule changes.
+                </p>
+                <ul className="mt-5 space-y-3">
+                  {itinerary.alternates.map((a, i) => (
+                    <li
+                      key={i}
+                      className="rounded-xl border border-line bg-surface p-4"
+                    >
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-muted">
+                        Day {a.dayNumber}
+                      </div>
+                      <div className="mt-1 text-sm text-foreground">{a.swap}</div>
+                      <div className="mt-1 text-xs italic text-muted">{a.reason}</div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {/* INVESTMENT */}
+            <section className="mt-16">
+              <Eyebrow>Investment summary</Eyebrow>
+              <div className="mt-4 overflow-hidden rounded-2xl border border-line bg-surface">
+                <div className="relative bg-sidebar p-8 text-white" style={heroCover.style}>
+                  <div
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      background:
+                        "linear-gradient(135deg, rgba(20,17,15,0.85), rgba(20,17,15,0.55))",
+                    }}
+                  />
+                  <div className="relative grid grid-cols-1 gap-6 md:grid-cols-2">
+                    <div>
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.32em] text-white/65">
+                        Total
+                      </div>
+                      <div className="mt-2 font-display text-5xl font-semibold leading-none">
+                        <CountUp
+                          value={quotationTotal}
+                          durationMs={1600}
+                          format={(n) =>
+                            "₹" + Math.round(n).toLocaleString("en-IN")
+                          }
+                        />
+                      </div>
+                      <div className="mt-2 text-sm text-white/65">
+                        approx {usd(quotationTotal)} · all-inclusive
+                      </div>
+                    </div>
+                    <ul className="space-y-1.5 text-sm text-white/85">
+                      <li className="flex justify-between border-b border-white/10 pb-1.5">
+                        <span>On confirmation</span>
+                        <span>{inr(quotationTotal * 0.25)}</span>
+                      </li>
+                      <li className="flex justify-between border-b border-white/10 pb-1.5">
+                        <span>30 days prior</span>
+                        <span>{inr(quotationTotal * 0.5)}</span>
+                      </li>
+                      <li className="flex justify-between">
+                        <span>Before departure</span>
+                        <span>{inr(quotationTotal * 0.25)}</span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-px bg-line sm:grid-cols-3">
+                  {[
+                    "Includes accommodation, transfers, listed experiences, daily breakfast",
+                    "Excludes international flights, personal expenses, gratuities",
+                    "All prices in INR · USD shown at indicative rate",
+                  ].map((t) => (
+                    <div
+                      key={t}
+                      className="bg-surface px-5 py-4 text-xs text-muted"
+                    >
+                      {t}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            {/* APPROVAL CEREMONY */}
+            {!approved && approve && (
+              <section className="mt-16">
+                <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+                  <div className="border-b border-line bg-background/60 px-8 py-5">
+                    <Eyebrow>Authorize this journey</Eyebrow>
+                  </div>
+                  <div className="px-8 py-8">
+                    <p className="max-w-xl font-display text-2xl leading-snug text-foreground">
+                      &ldquo;I authorize Red Letter Holidays to proceed with
+                      the confirmation of this journey, at the quoted
+                      investment of {inr(quotationTotal)}.&rdquo;
+                    </p>
+                    <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2">
+                      <div>
+                        <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">
+                          Signed by
+                        </div>
+                        <div className="mt-2 font-display text-xl text-foreground">
+                          {lead.name}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">
+                          Date
+                        </div>
+                        <div className="mt-2 font-display text-xl text-foreground">
+                          {new Date().toLocaleDateString("en-IN", {
+                            day: "numeric",
+                            month: "long",
+                            year: "numeric",
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                    {!approving ? (
+                      <button
+                        onClick={() => setApproving(true)}
+                        className="mt-8 inline-flex items-center gap-2 rounded-full bg-foreground px-8 py-3 text-sm font-semibold text-background transition-colors hover:bg-brand"
+                      >
+                        Authorize the journey →
+                      </button>
+                    ) : (
+                      <div className="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-5">
+                        <p className="text-sm text-amber-800">
+                          Please confirm. Once authorized, your concierge team
+                          will begin booking confirmations immediately.
+                        </p>
+                        <div className="mt-3 flex gap-2">
+                          <button
+                            onClick={onApprove}
+                            disabled={pending}
+                            className="rounded-full bg-foreground px-6 py-2 text-sm font-semibold text-background hover:bg-brand disabled:opacity-50"
+                          >
+                            {pending ? "Sealing…" : "Yes, authorize"}
+                          </button>
+                          <button
+                            onClick={() => setApproving(false)}
+                            className="rounded-full border border-line px-6 py-2 text-sm font-medium"
+                          >
+                            Not yet
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+            )}
+          </>
+        )}
+
+        {tab === "refinements" && (
+          <RefinementsTab
+            approved={approved}
+            current={current}
+            delta={delta}
+            pax={pax}
+            setPax={setPax}
+            note={note}
+            setNote={setNote}
+            sel={sel}
+            setSel={setSel}
+            days={itinerary.days}
+            masters={masters}
+            hotelMap={hotelMap}
+            dirty={dirty}
+            pending={pending}
+            submitted={submitted}
+            onSubmit={onSubmitChanges}
+          />
+        )}
+
+        {tab === "brief" && (
+          <BriefTab
+            clientFirstName={lead.name.split(/\s+/)[0]}
+            daysUntilDeparture={daysUntilDeparture}
+            booking={booking ?? null}
+            travellers={travellers}
+            supplierBookings={supplierBookings}
+            destinationNotes={destinationNotes}
+            consultant={consultant}
+          />
+        )}
+
+        {tab === "documents" && (
+          <DocumentsTab
+            token={token}
+            itineraryId={itinerary.id}
+            documents={documents}
+            uploadDoc={uploadDoc}
+          />
+        )}
+
+        {tab === "messages" && (
+          <MessagesTab
+            token={token}
+            messages={messages}
+            sendMessage={sendMessage}
+            consultant={consultant}
+            consultantInitials={consultantInitials}
+          />
+        )}
+      </div>
+
+      {/* ────────────────────  CONCIERGE FLOATING  ──────────────────── */}
+      <ConciergeWidget
+        open={conciergeOpen}
+        setOpen={setConciergeOpen}
+        consultant={consultant}
+        initials={consultantInitials}
+        onMessage={() => {
+          setConciergeOpen(false);
+          setTab("messages");
+        }}
+      />
+    </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Sub-components
+// ────────────────────────────────────────────────────────────────────────────
+
+function Eyebrow({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.32em] text-muted">
+      <span>{children}</span>
+      <span className="h-px flex-1 bg-line" />
+    </div>
+  );
+}
+
+function Plate({
+  label,
+  primary,
+  secondary,
+  accent,
+  tone,
+}: {
+  label: string;
+  primary: string;
+  secondary?: string;
+  accent?: boolean;
+  tone?: "success" | "default";
+}) {
+  return (
+    <div
+      className={`bg-surface px-6 py-5 ${tone === "success" ? "bg-green-50" : ""}`}
+    >
+      <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
+        {label}
+      </div>
+      <div
+        className={`mt-1 font-display text-xl font-semibold ${
+          accent ? "text-brand" : "text-foreground"
+        }`}
+      >
+        {primary}
+      </div>
+      {secondary && (
+        <div className="mt-0.5 text-xs text-muted">{secondary}</div>
+      )}
+    </div>
+  );
+}
+
+function Inclusion({
+  icon,
+  title,
+  desc,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  desc: string;
+}) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-tint text-brand">
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <div className="text-sm font-medium text-foreground">{title}</div>
+        <div className="mt-0.5 text-xs text-muted">{desc}</div>
+      </div>
+    </div>
+  );
+}
+
+function StaySpread({
+  index,
+  stay,
+  actMap,
+  destinationCovers,
+}: {
+  index: number;
+  stay: {
+    hotel: Hotel | null;
+    days: Day[];
+    destinationName: string;
+    destinationId: string | null;
+  };
+  actMap: Map<string, Activity>;
+  destinationCovers: Record<string, { name: string; coverUrl: string | null }>;
+}) {
+  const hotelImages = parseImages(stay.hotel?.imageUrls);
+  const destCover = destinationCovers[stay.destinationId ?? ""]?.coverUrl;
+  const heroImages =
+    hotelImages.length > 0
+      ? hotelImages
+      : destCover
+        ? [destCover]
+        : [];
+  const nights = stay.days.length;
+  const title = stay.hotel?.name ?? "In transit";
+
+  return (
+    <article className="rl-fade-up overflow-hidden rounded-3xl border border-line bg-surface">
+      <div className="relative h-[460px] w-full group">
+        {heroImages.length > 0 ? (
+          <CinematicGallery
+            images={heroImages}
+            alt={title}
+            rounded=""
+            className="h-[460px]"
+            autoMs={8000}
+            showControls={heroImages.length > 1}
+          />
+        ) : (
+          <div
+            className="h-full w-full"
+            style={cover(stay.destinationName || `stay-${index}`).style}
+          />
+        )}
+        <div className="pointer-events-none absolute inset-0 flex flex-col justify-end p-8 text-white">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.36em] text-white/75">
+            Stay {String(index).padStart(2, "0")} ·{" "}
+            {nights} night{nights === 1 ? "" : "s"}
+            {stay.destinationName ? ` · ${stay.destinationName}` : ""}
+          </div>
+          <div className="mt-1 max-w-2xl font-display text-4xl font-semibold leading-tight sm:text-5xl">
+            {title}
+          </div>
+          {stay.hotel?.starRating ? (
+            <div className="mt-2 text-sm text-white/70">
+              {"★".repeat(stay.hotel.starRating)} · included
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Stay body */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1.1fr_1fr]">
+        <div className="space-y-5 border-line bg-background/30 p-7 lg:border-r">
+          {stay.hotel ? (
+            <>
+              <div>
+                <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
+                  About the stay
+                </div>
+                {hotelImages.length > 0 && (
+                  <div className="mt-3">
+                    <ThumbnailStrip
+                      images={hotelImages}
+                      alt={stay.hotel.name}
+                    />
+                  </div>
+                )}
+                {stay.hotel.amenities && (
+                  <p className="mt-4 text-sm leading-relaxed text-foreground">
+                    {stay.hotel.amenities}
+                  </p>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">
+              In-transit segment — moving between stays.
+            </div>
+          )}
+        </div>
+
+        {/* Days within the stay */}
+        <div className="space-y-5 p-7">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
+            Day by day
+          </div>
+          {stay.days.map((d) => {
+            const dayActs = d.activityIds
+              .map((aid) => actMap.get(aid))
+              .filter(Boolean) as Activity[];
+            return (
+              <div key={d.id} className="border-b border-line pb-5 last:border-b-0">
+                <div className="text-[10px] font-semibold uppercase tracking-[0.28em] text-brand">
+                  Day {String(d.dayNumber).padStart(2, "0")}
+                </div>
+                {d.dayTitle && (
+                  <div className="mt-1 font-display text-xl font-semibold text-foreground">
+                    {d.dayTitle}
+                  </div>
+                )}
+                <ul className="mt-3 space-y-3 text-sm leading-relaxed text-foreground">
+                  {d.morning && (
+                    <SlotLine
+                      icon={<Sun className="h-3.5 w-3.5" />}
+                      text={d.morning}
+                    />
+                  )}
+                  {d.afternoon && (
+                    <SlotLine
+                      icon={<Sunset className="h-3.5 w-3.5" />}
+                      text={d.afternoon}
+                    />
+                  )}
+                  {d.evening && (
+                    <SlotLine
+                      icon={<Moon className="h-3.5 w-3.5" />}
+                      text={d.evening}
+                    />
+                  )}
+                </ul>
+                {dayActs.length > 0 && (
+                  <div className="mt-3">
+                    <div className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.22em] text-brand">
+                      <Sparkles className="h-3 w-3" />
+                      Experiences
+                    </div>
+                    <div className="space-y-2">
+                      {dayActs.map((a) => (
+                        <ActivityCard key={a.id} activity={a} />
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {d.restaurantSuggestions && d.restaurantSuggestions.length > 0 && (
+                  <div className="mt-4 rounded-xl border border-dashed border-line bg-background/40 p-3">
+                    <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
+                      Curator&rsquo;s table — restaurants we recommend
+                    </div>
+                    <ul className="space-y-2">
+                      {d.restaurantSuggestions.map((r, i) => (
+                        <li key={i} className="text-xs text-foreground">
+                          <span className="font-semibold">{r.name}</span>
+                          <span className="text-muted">
+                            {" "}
+                            · {r.cuisine}
+                            {r.subArea ? ` · ${r.subArea}` : ""}
+                          </span>
+                          <div className="mt-0.5 italic text-muted">{r.why}</div>
+                          {r.reservationNote && (
+                            <div className="mt-0.5 text-[10px] uppercase tracking-wider text-muted">
+                              {r.reservationNote}
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {d.externalSuggestions && d.externalSuggestions.length > 0 && (
+                  <div className="mt-3 rounded-xl border border-dashed border-line bg-background/40 p-3">
+                    <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
+                      Bespoke add-ons — happy to arrange on request
+                    </div>
+                    <ul className="space-y-1.5">
+                      {d.externalSuggestions.map((e, i) => (
+                        <li key={i} className="text-xs text-foreground">
+                          <span className="font-semibold capitalize">
+                            {e.type.replace(/_/g, " ")}
+                          </span>
+                          {e.name ? <span className="text-muted"> · {e.name}</span> : null}
+                          <div className="mt-0.5 italic text-muted">{e.why}</div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {d.meals && (
+                  <div className="mt-3 text-xs text-muted">
+                    Meals: {d.meals}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function DaySpread({
+  day,
+  hotel,
+  activities,
+  cover: coverInfo,
+}: {
+  index: number;
+  day: Day;
+  hotel: Hotel | null;
+  activities: Activity[];
+  cover?: { name: string; coverUrl: string | null };
+}) {
+  const hotelImages = parseImages(hotel?.imageUrls);
+  const heroImages =
+    hotelImages.length > 0
+      ? hotelImages
+      : coverInfo?.coverUrl
+        ? [coverInfo.coverUrl]
+        : [];
+  const heading = day.dayTitle || day.destinationName || "Your day";
+
+  return (
+    <article className="rl-fade-up overflow-hidden rounded-3xl border border-line bg-surface">
+      <div className="group relative h-[420px] w-full">
+        {heroImages.length > 0 ? (
+          <CinematicGallery
+            images={heroImages}
+            alt={heading}
+            rounded=""
+            className="h-[420px]"
+            autoMs={7500}
+            showControls={hotelImages.length > 1}
+          />
+        ) : (
+          <div
+            className="h-full w-full"
+            style={cover(day.destinationName || `day-${day.dayNumber}`).style}
+          />
+        )}
+        <div className="pointer-events-none absolute inset-0 flex flex-col justify-end p-8 text-white">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.36em] text-white/75">
+            Day {String(day.dayNumber).padStart(2, "0")}
+            {day.destinationName ? ` · ${day.destinationName}` : ""}
+          </div>
+          <div className="mt-1 max-w-xl font-display text-4xl font-semibold leading-tight">
+            {heading}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-0 lg:grid-cols-[1.05fr_1fr]">
+        {/* Stay + Activities column */}
+        <div className="space-y-6 border-line bg-background/30 p-7 lg:border-r">
+          {hotel ? (
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
+                Where you stay
+              </div>
+              <div className="mt-1 font-display text-2xl font-semibold text-foreground">
+                {hotel.name}
+              </div>
+              <div className="mt-1 text-xs text-muted">
+                {"★".repeat(hotel.starRating)} · included for the night
+              </div>
+              {hotelImages.length > 0 && (
+                <div className="mt-3">
+                  <ThumbnailStrip images={hotelImages} alt={hotel.name} />
+                </div>
+              )}
+              {hotel.amenities && (
+                <p className="mt-3 text-sm leading-relaxed text-muted">
+                  {hotel.amenities.length > 200
+                    ? hotel.amenities.slice(0, 200) + "…"
+                    : hotel.amenities}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">
+              In-transit day — no overnight stay.
+            </div>
+          )}
+
+          {activities.length > 0 && (
+            <div>
+              <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-brand">
+                <Sparkles className="h-3 w-3" /> Signature experiences
+              </div>
+              <div className="grid grid-cols-1 gap-3">
+                {activities.map((a) => (
+                  <ActivityCard key={a.id} activity={a} />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* The day's narrative column */}
+        <div className="p-7">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
+            The day
+          </div>
+          <ul className="mt-3 space-y-4 text-sm leading-relaxed text-foreground">
+            {day.morning && (
+              <SlotLine icon={<Sun className="h-3.5 w-3.5" />} text={day.morning} />
+            )}
+            {day.afternoon && (
+              <SlotLine
+                icon={<Sunset className="h-3.5 w-3.5" />}
+                text={day.afternoon}
+              />
+            )}
+            {day.evening && (
+              <SlotLine icon={<Moon className="h-3.5 w-3.5" />} text={day.evening} />
+            )}
+            {!day.morning && !day.afternoon && !day.evening && (
+              <li className="text-muted">
+                Your day is open — your concierge is happy to plan whatever
+                you wish.
+              </li>
+            )}
+          </ul>
+          {day.meals && (
+            <div className="mt-4 border-t border-line pt-3 text-xs text-muted">
+              Meals: {day.meals}
+            </div>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function ActivityCard({ activity }: { activity: Activity }) {
+  const images = parseImages(activity.imageUrls);
+  return (
+    <div className="overflow-hidden rounded-xl border border-line bg-surface">
+      <div className="flex items-stretch gap-3">
+        <div className="relative h-20 w-28 shrink-0 overflow-hidden">
+          {images[0] && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={images[0]}
+              alt={activity.name}
+              className="h-full w-full object-cover"
+            />
+          )}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col justify-center pr-3 py-2">
+          <div className="text-sm font-medium leading-snug text-foreground">
+            {activity.name}
+          </div>
+          {activity.duration && (
+            <div className="text-[11px] text-muted">{activity.duration}</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SlotLine({
+  icon,
+  text,
+}: {
+  icon: React.ReactNode;
+  text: string;
+}) {
+  return (
+    <li className="flex items-start gap-3">
+      <span className="mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand">
+        {icon}
+      </span>
+      <span>{text}</span>
+    </li>
+  );
+}
+
+function SealedBanner({
+  clientName,
+  consultant,
+}: {
+  clientName: string;
+  consultant: Consultant;
+}) {
+  return (
+    <div className="mb-12 overflow-hidden rounded-2xl border border-line bg-surface">
+      <div className="bg-foreground px-8 py-7 text-background">
+        <div className="text-[10px] font-semibold uppercase tracking-[0.32em] text-background/65">
+          Sealed & confirmed
+        </div>
+        <div className="mt-2 font-display text-3xl font-semibold">
+          Your journey is on its way, {clientName.split(" ")[0]}.
+        </div>
+        <p className="mt-2 max-w-xl text-sm text-background/70">
+          {consultant?.name ?? "Your curator"} and the operations team will
+          handle every confirmation, voucher and last detail from here.
+          You&apos;ll receive nothing but updates.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function NpsBlock({
+  token,
+  bookingId,
+  action,
+  clientName,
+}: {
+  token: string;
+  bookingId: string;
+  action: (
+    token: string,
+    bookingId: string,
+    formData: FormData,
+  ) => Promise<void>;
+  clientName: string;
+}) {
+  return (
+    <div className="mb-12 rounded-2xl border border-line bg-surface p-8">
+      <Eyebrow>A note before you go</Eyebrow>
+      <div className="mt-3 font-display text-2xl text-foreground">
+        How was the journey, {clientName.split(" ")[0]}?
+      </div>
+      <p className="mt-2 text-sm text-muted">
+        Your candid score helps us refine our craft for the next traveller.
+      </p>
+      <form
+        action={action.bind(null, token, bookingId)}
+        className="mt-5 space-y-3"
+      >
+        <div className="flex flex-wrap gap-1.5">
+          {Array.from({ length: 11 }, (_, n) => (
+            <label
+              key={n}
+              className="cursor-pointer rounded-md border border-line px-3 py-1.5 text-sm hover:border-brand"
+            >
+              <input
+                type="radio"
+                name="rating"
+                value={n}
+                required
+                className="peer hidden"
+              />
+              <span className="peer-checked:font-semibold peer-checked:text-brand">
+                {n}
+              </span>
+            </label>
+          ))}
+        </div>
+        <textarea
+          name="comment"
+          rows={2}
+          placeholder="Anything you loved, anything we should refine?"
+          className="w-full rounded-md border border-line px-3 py-2 text-sm"
+        />
+        <button className="rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background hover:bg-brand">
+          Share feedback
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function ConciergeWidget({
+  open,
+  setOpen,
+  consultant,
+  initials,
+  onMessage,
+}: {
+  open: boolean;
+  setOpen: (v: boolean) => void;
+  consultant: Consultant;
+  initials: string;
+  onMessage: () => void;
+}) {
+  return (
+    <>
+      {open && (
+        <div className="fixed bottom-24 right-5 z-40 w-80 rounded-2xl border border-line bg-surface p-5 shadow-[0_18px_46px_-22px_rgba(26,23,20,0.4)] rl-fade-up">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-brand font-display text-base font-semibold text-white">
+              {initials}
+            </div>
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">
+                Your curator
+              </div>
+              <div className="font-display text-base font-semibold">
+                {consultant?.name ?? "Red Letter Concierge"}
+              </div>
+            </div>
+          </div>
+          <div className="mt-4 space-y-2 text-sm">
+            <button
+              onClick={onMessage}
+              className="flex w-full items-center gap-2 rounded-lg border border-line bg-background/40 px-3 py-2 text-foreground hover:border-brand/40"
+            >
+              <MessageCircle className="h-4 w-4 text-brand" />
+              Open chat
+            </button>
+            {consultant?.phone && (
+              <a
+                href={`tel:${consultant.phone}`}
+                className="flex items-center gap-2 rounded-lg border border-line bg-background/40 px-3 py-2 text-foreground hover:border-brand/40"
+              >
+                <Phone className="h-4 w-4 text-brand" />
+                Direct line — {consultant.phone}
+              </a>
+            )}
+            {consultant?.email && (
+              <a
+                href={`mailto:${consultant.email}`}
+                className="flex items-center gap-2 rounded-lg border border-line bg-background/40 px-3 py-2 text-foreground hover:border-brand/40"
+              >
+                <Mail className="h-4 w-4 text-brand" />
+                {consultant.email}
+              </a>
+            )}
+          </div>
+          <p className="mt-4 text-[11px] text-muted">
+            Available 24 hours a day, from the moment you depart until you
+            return home.
+          </p>
+        </div>
+      )}
+      <button
+        onClick={() => setOpen(!open)}
+        className="fixed bottom-5 right-5 z-40 flex h-14 items-center gap-3 rounded-full bg-foreground px-5 text-sm font-medium text-background shadow-[0_18px_46px_-22px_rgba(26,23,20,0.4)] transition-transform hover:scale-[1.02]"
+      >
+        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand font-display text-sm font-semibold">
+          {initials}
+        </span>
+        <span className="hidden sm:inline">Your concierge</span>
+      </button>
+    </>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Refinements / Documents / Messages tabs
+// ────────────────────────────────────────────────────────────────────────────
+
+function RefinementsTab({
+  approved,
+  current,
+  delta,
+  pax,
+  setPax,
+  note,
+  setNote,
+  sel,
+  setSel,
+  days,
+  masters,
+  hotelMap,
+  dirty,
+  pending,
+  submitted,
+  onSubmit,
+}: {
+  approved: boolean;
+  current: number;
+  delta: number;
+  pax: { adults: number; children: number };
+  setPax: React.Dispatch<
+    React.SetStateAction<{ adults: number; children: number }>
+  >;
+  note: string;
+  setNote: (s: string) => void;
+  sel: Record<string, { hotelId: string | null; activityIds: string[] }>;
+  setSel: React.Dispatch<
+    React.SetStateAction<
+      Record<string, { hotelId: string | null; activityIds: string[] }>
+    >
+  >;
+  days: Day[];
+  masters: Props["masters"];
+  hotelMap: Map<string, Hotel>;
+  dirty: boolean;
+  pending: boolean;
+  submitted: boolean;
+  onSubmit: () => void;
+}) {
+  if (approved) {
+    return (
+      <div className="rounded-2xl border border-line bg-surface p-8 text-sm text-muted">
+        This journey is sealed. Any onward refinements happen directly with
+        your concierge.
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="sticky top-2 z-10 mb-6 flex items-center justify-between rounded-2xl border border-line bg-surface px-6 py-4 shadow-sm">
+        <div className="text-sm">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
+            Updated estimate
+          </div>
+          <div className="mt-1 font-display text-2xl font-semibold text-foreground">
+            {inr(current)}
+          </div>
+        </div>
+        <div
+          className={`rounded-full px-4 py-2 text-xs font-semibold uppercase tracking-[0.18em] ${
+            delta === 0
+              ? "bg-zinc-100 text-zinc-500"
+              : delta < 0
+                ? "bg-green-50 text-green-700"
+                : "bg-red-50 text-red-700"
+          }`}
+        >
+          {delta === 0
+            ? "No price change"
+            : delta < 0
+              ? `▼ Save ${inr(-delta)}`
+              : `▲ +${inr(delta)}`}
+        </div>
+      </div>
+
+      <div className="mb-6 rounded-2xl border border-line bg-surface p-6">
+        <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
+          Travellers
+        </div>
+        <div className="flex gap-6">
+          <label className="text-sm">
+            Adults
+            <input
+              type="number"
+              min={1}
+              value={pax.adults}
+              onChange={(e) =>
+                setPax((p) => ({
+                  ...p,
+                  adults: Math.max(1, Number(e.target.value) || 1),
+                }))
+              }
+              className="ml-3 w-20 rounded-md border border-line px-2 py-1"
+            />
+          </label>
+          <label className="text-sm">
+            Children
+            <input
+              type="number"
+              min={0}
+              value={pax.children}
+              onChange={(e) =>
+                setPax((p) => ({
+                  ...p,
+                  children: Math.max(0, Number(e.target.value) || 0),
+                }))
+              }
+              className="ml-3 w-20 rounded-md border border-line px-2 py-1"
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Union of every destinationId referenced by this itinerary's days,
+          used as the fallback when an individual day has no destinationId
+          set — so we never spill into other regions' masters. */}
+      {(() => null)()}
+      <div className="space-y-4">
+        {days.map((d) => {
+          const s = sel[d.id];
+          const tripDestIds = Array.from(
+            new Set(days.map((dd) => dd.destinationId).filter(Boolean) as string[]),
+          );
+          const dayScope = d.destinationId
+            ? [d.destinationId]
+            : tripDestIds;
+          const hotelOpts = masters.hotels.filter((h) =>
+            dayScope.length === 0 ? true : dayScope.includes(h.destinationId),
+          );
+          const actOpts = masters.activities.filter((a) =>
+            dayScope.length === 0 ? true : dayScope.includes(a.destinationId),
+          );
+          return (
+            <div
+              key={d.id}
+              className="rounded-2xl border border-line bg-surface p-6"
+            >
+              <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
+                Day {String(d.dayNumber).padStart(2, "0")} ·{" "}
+                {d.destinationName}
+              </div>
+              <label className="mt-3 block text-sm">
+                <span className="text-muted">Stay</span>
+                <select
+                  value={s.hotelId ?? ""}
+                  onChange={(e) =>
+                    setSel((prev) => ({
+                      ...prev,
+                      [d.id]: {
+                        ...prev[d.id],
+                        hotelId: e.target.value || null,
+                      },
+                    }))
+                  }
+                  className="mt-1 block w-full rounded-md border border-line px-2 py-1.5"
+                >
+                  <option value="">— None —</option>
+                  {hotelOpts.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.name} ({h.starRating}★)
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {actOpts.length > 0 && (
+                <div className="mt-4">
+                  <div className="text-sm text-muted">Experiences</div>
+                  <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                    {actOpts.map((a) => (
+                      <label
+                        key={a.id}
+                        className="flex items-center gap-2 text-sm"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={s.activityIds.includes(a.id)}
+                          onChange={(e) =>
+                            setSel((prev) => {
+                              const cur = new Set(prev[d.id].activityIds);
+                              if (e.target.checked) cur.add(a.id);
+                              else cur.delete(a.id);
+                              return {
+                                ...prev,
+                                [d.id]: {
+                                  ...prev[d.id],
+                                  activityIds: [...cur],
+                                },
+                              };
+                            })
+                          }
+                        />
+                        {a.name}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-6 rounded-2xl border border-line bg-surface p-6">
+        <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
+          Special requests
+        </div>
+        <textarea
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          rows={3}
+          placeholder="Any preferences, anniversaries, dietary notes for your curator?"
+          className="w-full rounded-md border border-line px-3 py-2 text-sm"
+        />
+      </div>
+
+      {submitted ? (
+        <p className="mt-6 rounded-2xl border border-green-200 bg-green-50 px-6 py-4 text-sm text-green-800">
+          Sent to your curator. They&apos;ll revise the proposal and reply
+          shortly.
+        </p>
+      ) : (
+        <button
+          onClick={onSubmit}
+          disabled={!dirty || pending}
+          className="mt-6 rounded-full bg-foreground px-7 py-3 text-sm font-semibold text-background hover:bg-brand disabled:opacity-50"
+        >
+          {pending ? "Sending…" : "Share refinements with my curator"}
+        </button>
+      )}
+    </>
+  );
+}
+
+function BriefTab({
+  clientFirstName,
+  daysUntilDeparture,
+  booking,
+  travellers,
+  supplierBookings,
+  destinationNotes,
+  consultant,
+}: {
+  clientFirstName: string;
+  daysUntilDeparture: number | null;
+  booking: NonNullable<Props["booking"]> | null;
+  travellers: NonNullable<Props["travellers"]>;
+  supplierBookings: NonNullable<Props["supplierBookings"]>;
+  destinationNotes: NonNullable<Props["destinationNotes"]>;
+  consultant: Consultant;
+}) {
+  if (!booking || !booking.departureDate) {
+    return (
+      <div className="rounded-2xl border border-line bg-surface p-8 text-sm text-muted">
+        Your departure brief will appear here once your trip is confirmed and
+        dates are locked in.
+      </div>
+    );
+  }
+
+  const dep = new Date(booking.departureDate);
+  const ret = booking.returnDate ? new Date(booking.returnDate) : null;
+  const isImminent =
+    daysUntilDeparture !== null && daysUntilDeparture <= 14;
+  const headline =
+    daysUntilDeparture === null
+      ? "Your departure brief"
+      : daysUntilDeparture < 0
+        ? `On the road — ${Math.abs(daysUntilDeparture)} day${
+            Math.abs(daysUntilDeparture) === 1 ? "" : "s"
+          } in`
+        : daysUntilDeparture === 0
+          ? "Bon voyage. Today is the day."
+          : daysUntilDeparture === 1
+            ? "Tomorrow. One last sleep."
+            : `${daysUntilDeparture} days to go.`;
+
+  const hotelConfirmations = supplierBookings.filter(
+    (s) => s.service === "hotel",
+  );
+  const transferConfirmations = supplierBookings.filter(
+    (s) => s.service === "transport",
+  );
+
+  return (
+    <div className="space-y-8">
+      {/* Hero plate */}
+      <div
+        className={`overflow-hidden rounded-3xl border ${
+          isImminent ? "border-brand/30" : "border-line"
+        }`}
+      >
+        <div className="relative bg-foreground p-8 text-background">
+          <a
+            href={`/api/pdf/brief/${booking.id}`}
+            target="_blank"
+            rel="noreferrer"
+            className="absolute right-6 top-6 rounded-full border border-background/25 bg-background/10 px-3 py-1.5 text-[11px] font-medium text-background ring-1 ring-inset ring-background/15 hover:bg-background/20"
+          >
+            Download brief
+          </a>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.32em] text-background/65">
+            Departure brief · {clientFirstName}
+          </div>
+          <div className="mt-2 font-display text-4xl font-semibold leading-tight">
+            {headline}
+          </div>
+          <div className="mt-2 text-sm text-background/70">
+            Departure{" "}
+            <span className="font-medium text-background">
+              {dep.toLocaleDateString("en-IN", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })}
+            </span>
+            {ret && (
+              <>
+                {" "}· return{" "}
+                <span className="font-medium text-background">
+                  {ret.toLocaleDateString("en-IN", {
+                    day: "numeric",
+                    month: "long",
+                  })}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Travellers */}
+      <section>
+        <Eyebrow>Who is travelling</Eyebrow>
+        {travellers.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">
+            Your curator is still finalising the traveller list. Please share
+            passport details if not yet sent.
+          </p>
+        ) : (
+          <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {travellers.map((t, i) => {
+              const passport = t.passportNumber ?? "—";
+              const exp = t.passportExpiry
+                ? new Date(t.passportExpiry)
+                : null;
+              const expWarn =
+                exp &&
+                (exp.getTime() - dep.getTime()) / (1000 * 60 * 60 * 24 * 30) <
+                  6;
+              return (
+                <li
+                  key={i}
+                  className="rounded-xl border border-line bg-surface px-4 py-3 text-sm"
+                >
+                  <div className="font-medium text-foreground">
+                    {t.firstName} {t.lastName}
+                  </div>
+                  <div className="text-xs text-muted">
+                    {t.type} · Passport {passport}
+                    {exp && (
+                      <>
+                        {" "}· exp{" "}
+                        {exp.toLocaleDateString("en-IN", {
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </>
+                    )}
+                  </div>
+                  {expWarn && (
+                    <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] text-amber-700">
+                      Passport expires within 6 months of travel
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {/* Confirmations */}
+      {(hotelConfirmations.length > 0 || transferConfirmations.length > 0) && (
+        <section>
+          <Eyebrow>Your confirmations</Eyebrow>
+          <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {hotelConfirmations.map((s) => (
+              <div
+                key={s.id}
+                className="rounded-xl border border-line bg-surface px-4 py-3"
+              >
+                <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">
+                  Hotel
+                </div>
+                <div className="mt-1 font-medium text-foreground">
+                  {s.supplierName}
+                </div>
+                <div className="mt-0.5 text-xs text-muted">
+                  Confirmation{" "}
+                  <span className="font-mono text-foreground">
+                    {s.confirmationNumber ?? "—"}
+                  </span>
+                  {s.fromDate && (
+                    <>
+                      {" "}·{" "}
+                      {new Date(s.fromDate).toLocaleDateString("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                      })}
+                      {s.toDate &&
+                        ` → ${new Date(s.toDate).toLocaleDateString(
+                          "en-IN",
+                          { day: "numeric", month: "short" },
+                        )}`}
+                    </>
+                  )}
+                </div>
+                {(s.contactPerson || s.contactPhone) && (
+                  <div className="mt-1 text-[11px] text-muted">
+                    {s.contactPerson}
+                    {s.contactPhone && ` · ${s.contactPhone}`}
+                  </div>
+                )}
+              </div>
+            ))}
+            {transferConfirmations.map((s) => (
+              <div
+                key={s.id}
+                className="rounded-xl border border-line bg-surface px-4 py-3"
+              >
+                <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">
+                  Transfer
+                </div>
+                <div className="mt-1 font-medium text-foreground">
+                  {s.supplierName}
+                </div>
+                <div className="mt-0.5 text-xs text-muted">
+                  {s.confirmationNumber && (
+                    <span className="font-mono text-foreground">
+                      {s.confirmationNumber}
+                    </span>
+                  )}
+                </div>
+                {(s.contactPerson || s.contactPhone) && (
+                  <div className="mt-1 text-[11px] text-muted">
+                    {s.contactPerson}
+                    {s.contactPhone && ` · ${s.contactPhone}`}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Destination notes */}
+      {destinationNotes.length > 0 && (
+        <section>
+          <Eyebrow>Good to know</Eyebrow>
+          <div className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {destinationNotes.map((n) => (
+              <div
+                key={n.name}
+                className="rounded-2xl border border-line bg-surface p-5"
+              >
+                <div className="font-display text-xl font-semibold text-foreground">
+                  {n.name}
+                </div>
+                <dl className="mt-3 grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-xs">
+                  <dt className="text-muted">Weather</dt>
+                  <dd className="text-foreground">{n.weather}</dd>
+                  <dt className="text-muted">Currency</dt>
+                  <dd className="text-foreground">{n.currency}</dd>
+                  <dt className="text-muted">Power</dt>
+                  <dd className="text-foreground">{n.voltage}</dd>
+                  <dt className="text-muted">Language</dt>
+                  <dd className="text-foreground">{n.language}</dd>
+                  <dt className="text-muted">Timezone</dt>
+                  <dd className="text-foreground">{n.timezone}</dd>
+                  <dt className="text-muted">Emergency</dt>
+                  <dd className="text-foreground">{n.emergency}</dd>
+                  <dt className="text-muted">Customs</dt>
+                  <dd className="text-foreground">{n.customs}</dd>
+                </dl>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* SOS / 24×7 */}
+      <section className="rounded-2xl border border-line bg-foreground p-7 text-background">
+        <div className="text-[10px] font-semibold uppercase tracking-[0.32em] text-background/65">
+          On-the-ground support
+        </div>
+        <div className="mt-1 font-display text-2xl font-semibold">
+          24/7 with you — {consultant?.name ?? "Red Letter concierge"}.
+        </div>
+        <p className="mt-2 max-w-xl text-sm text-background/65">
+          Lost luggage, late flight, dinner whim, anything. One message and
+          we&apos;re on it.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-2 text-sm">
+          {consultant?.phone && (
+            <a
+              href={`tel:${consultant.phone}`}
+              className="rounded-full bg-background/10 px-4 py-2 text-background ring-1 ring-inset ring-background/20 hover:bg-background/15"
+            >
+              <Phone className="mr-2 inline h-3.5 w-3.5" />
+              Call {consultant.phone}
+            </a>
+          )}
+          {consultant?.phone && (
+            <a
+              href={`https://wa.me/${consultant.phone.replace(/[^0-9]/g, "")}`}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-full bg-background/10 px-4 py-2 text-background ring-1 ring-inset ring-background/20 hover:bg-background/15"
+            >
+              <MessageCircle className="mr-2 inline h-3.5 w-3.5" />
+              WhatsApp
+            </a>
+          )}
+          {consultant?.email && (
+            <a
+              href={`mailto:${consultant.email}`}
+              className="rounded-full bg-background/10 px-4 py-2 text-background ring-1 ring-inset ring-background/20 hover:bg-background/15"
+            >
+              <Mail className="mr-2 inline h-3.5 w-3.5" />
+              {consultant.email}
+            </a>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function DocumentsTab({
+  itineraryId,
+  documents,
+  uploadDoc,
+  token,
+}: {
+  itineraryId: string;
+  token: string;
+  documents: Props["documents"];
+  uploadDoc?: Props["uploadDoc"];
+}) {
+  return (
+    <div className="space-y-6">
+      <div className="rounded-2xl border border-line bg-surface p-6">
+        <Eyebrow>Your documents</Eyebrow>
+        <ul className="mt-4 space-y-2 text-sm">
+          <li className="flex items-center justify-between rounded-lg border border-line bg-background/40 px-4 py-3">
+            <span>Itinerary PDF</span>
+            <a
+              href={`/api/pdf/itinerary/${itineraryId}`}
+              target="_blank"
+              className="text-brand hover:underline"
+            >
+              Download
+            </a>
+          </li>
+          {documents.map((d) => (
+            <li
+              key={d.id}
+              className="flex items-center justify-between rounded-lg border border-line bg-background/40 px-4 py-3"
+            >
+              <span>{d.name}</span>
+              <a
+                href={d.url}
+                target="_blank"
+                className="text-brand hover:underline"
+              >
+                {d.type} · download
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {uploadDoc && (
+        <form
+          action={uploadDoc.bind(null, token)}
+          className="rounded-2xl border border-line bg-surface p-6"
+        >
+          <Eyebrow>Upload a document</Eyebrow>
+          <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+            <select
+              name="docType"
+              className="rounded-md border border-line px-2 py-1.5"
+            >
+              <option value="passport">Passport</option>
+              <option value="visa">Visa application</option>
+              <option value="other">Other</option>
+            </select>
+            <input type="file" name="file" required />
+            <button className="rounded-full bg-foreground px-5 py-2 text-background hover:bg-brand">
+              Upload
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function MessagesTab({
+  token,
+  messages,
+  sendMessage,
+  consultant,
+  consultantInitials,
+}: {
+  token: string;
+  messages: Props["messages"];
+  sendMessage?: Props["sendMessage"];
+  consultant: Consultant;
+  consultantInitials: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-line bg-surface">
+      <div className="border-b border-line px-6 py-5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand font-display text-base font-semibold text-white">
+            {consultantInitials}
+          </div>
+          <div>
+            <div className="font-display text-base font-semibold text-foreground">
+              {consultant?.name ?? "Your curator"}
+            </div>
+            <div className="text-xs text-muted">
+              Typically responds within minutes during business hours
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="space-y-3 px-6 py-5">
+        {messages.length === 0 && (
+          <p className="text-sm text-muted">
+            Start the conversation — your curator will see every message
+            immediately.
+          </p>
+        )}
+        {messages.map((m) => (
+          <div
+            key={m.id}
+            className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-snug ${
+              m.sender === "client"
+                ? "ml-auto bg-foreground text-background"
+                : "bg-background text-foreground ring-1 ring-inset ring-line"
+            }`}
+          >
+            {m.body}
+          </div>
+        ))}
+      </div>
+      {sendMessage && (
+        <form
+          action={sendMessage.bind(null, token)}
+          className="flex gap-2 border-t border-line px-6 py-5"
+        >
+          <input
+            name="body"
+            required
+            placeholder="Type your message…"
+            className="flex-1 rounded-full border border-line px-5 py-2.5 text-sm"
+          />
+          <button className="rounded-full bg-foreground px-5 py-2.5 text-sm font-medium text-background hover:bg-brand">
+            Send
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}

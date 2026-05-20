@@ -1,0 +1,18 @@
+# Local Postgres for development. Run `docker compose up -d` then point
+# DATABASE_URL at this instance (see .env.example). Use Neon (or your own
+# managed Postgres) in production.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: wayfind-postgres
+    environment:
+      POSTGRES_USER: wayfind
+      POSTGRES_PASSWORD: wayfind
+      POSTGRES_DB: wayfind
+    ports:
+      - "5432:5432"
+    volumes:
+      - wayfind-pgdata:/var/lib/postgresql/data
+
+volumes:
+  wayfind-pgdata:

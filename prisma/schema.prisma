@@ -1,0 +1,659 @@
+// WayFind / RedLetter OS data model.
+//
+// Production: PostgreSQL (Neon, hosted by Vercel).
+// Local development: Postgres too — either a Neon dev branch or the bundled
+// docker-compose.yml. DATABASE_URL switches between them.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Auth & RBAC
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  phone        String?
+  passwordHash String
+  status       String    @default("active") // active | suspended
+  lastLogin    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  roles        UserRole[]
+  ownedLeads   Lead[]      @relation("LeadOwner")
+  itineraries  Itinerary[] @relation("ItineraryCreator")
+  tasks        Task[]      @relation("TaskAssignee")
+  auditLogs    AuditLog[]
+  notifications Notification[]
+}
+
+model Role {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  description String?
+  // JSON-encoded array of permission atoms, e.g. ["crm.leads.view_all", ...]
+  permissions String     @default("[]")
+  isSystem    Boolean    @default(false)
+  createdAt   DateTime   @default(now())
+
+  users       UserRole[]
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  body      String
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, read])
+}
+
+model PortalSession {
+  id         String   @id @default(cuid())
+  token      String   @unique
+  leadId     String
+  lead       Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  otp        String
+  verified   Boolean  @default(false)
+  expiresAt  DateTime
+  lastIp     String?
+  createdAt  DateTime @default(now())
+}
+
+model Document {
+  id         String   @id @default(cuid())
+  leadId     String
+  lead       Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  name       String
+  type       String   @default("other") // itinerary | quotation | invoice | passport | visa | other
+  url        String
+  source     String   @default("staff") // staff | client
+  createdAt  DateTime @default(now())
+}
+
+model PortalMessage {
+  id        String   @id @default(cuid())
+  leadId    String
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  sender    String   // client | staff
+  body      String
+  createdAt DateTime @default(now())
+}
+
+model SystemSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String   // e.g. "lead.create"
+  entity    String   // e.g. "Lead"
+  entityId  String?
+  metadata  String?  // JSON
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+}
+
+// ---------------------------------------------------------------------------
+// System Masters (configuration layer)
+// ---------------------------------------------------------------------------
+
+model Destination {
+  id          String   @id @default(cuid())
+  name        String
+  country     String
+  region      String?
+  type        String   @default("domestic") // domestic | international
+  visaRequired Boolean @default(false)
+  bestSeason  String?
+  description String?
+  coverUrl    String?
+  status      String   @default("active")
+  deletedAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  hotels      Hotel[]
+  activities  Activity[]
+  seasons     TravelSeason[]
+}
+
+model Hotel {
+  id            String   @id @default(cuid())
+  name          String
+  destinationId String
+  destination   Destination @relation(fields: [destinationId], references: [id])
+  subArea       String?  // e.g. "Ubud", "Uluwatu", "Seminyak"; used for activity area-matching
+  starRating    Int      @default(3)
+  roomTypes     String?  // JSON
+  rackRate      Float    @default(0)
+  contractedRate Float   @default(0)
+  mealPlanOptions String?
+  amenities     String?
+  cancellationPolicy String?
+  imageUrls     String?  // JSON array of image URLs
+  videoUrl      String?
+  status        String   @default("active")
+  deletedAt     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Activity {
+  id            String   @id @default(cuid())
+  name          String
+  destinationId String
+  destination   Destination @relation(fields: [destinationId], references: [id])
+  subArea       String?  // physical area — must match the hotel's subArea where reasonable
+  category      String   @default("leisure") // adventure | cultural | leisure | wellness
+  duration      String?
+  priceAdult    Float    @default(0)
+  priceChild    Float    @default(0)
+  priceInfant   Float    @default(0)
+  description   String?
+  imageUrls     String?  // JSON array
+  videoUrl      String?
+  advanceNoticeHrs Int   @default(0)  // operational lead time for booking (e.g. 24, 48, 72)
+  intensity     String?  // gentle | moderate | active | extreme
+  minAgeYears   Int?     // minimum traveller age for participation
+  permitRequired Boolean @default(false) // e.g. Bali temple permit, Andaman tribal area
+  status        String   @default("active")
+  deletedAt     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Transport {
+  id          String   @id @default(cuid())
+  type        String   @default("car") // flight | train | bus | car | ferry | yacht | helicopter
+  origin      String
+  destination String
+  serviceClass String?
+  estimatedCost Float   @default(0)
+  vendor      String?
+  duration    String?
+  imageUrls   String?  // JSON array
+  status      String   @default("active")
+  deletedAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model MealPlan {
+  id          String   @id @default(cuid())
+  type        String   @default("breakfast") // breakfast | half-board | full-board | all-inclusive
+  perPersonCost Float  @default(0)
+  applicableTo String?
+  status      String   @default("active")
+  deletedAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model VisaService {
+  id            String  @id @default(cuid())
+  country       String
+  visaType      String
+  processingTime String?
+  cost          Float   @default(0)
+  documents     String?
+  notes         String?
+  status        String  @default("active")
+  deletedAt     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model MarkupRule {
+  id            String  @id @default(cuid())
+  name          String
+  category      String?
+  markupPercent Float   @default(0)
+  seasonalMultiplier Float @default(1)
+  gstRate       Float   @default(5)
+  status        String  @default("active")
+  deletedAt     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model TravelSeason {
+  id            String  @id @default(cuid())
+  destinationId String
+  destination   Destination @relation(fields: [destinationId], references: [id])
+  name          String
+  startDate     DateTime
+  endDate       DateTime
+  multiplier    Float   @default(1)
+  demandLevel   String  @default("medium") // low | medium | high
+  deletedAt     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model DocumentTemplate {
+  id          String   @id @default(cuid())
+  name        String
+  type        String   @default("proposal") // proposal | voucher | invoice | itinerary
+  format      String?
+  body        String?  // template body with placeholders
+  status      String   @default("active")
+  deletedAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Vendor {
+  id          String   @id @default(cuid())
+  name        String
+  type        String   @default("hotel") // hotel | transport | activity
+  contact     String?
+  contractTerms String?
+  commission  Float    @default(0)
+  rating      Float    @default(0)
+  status      String   @default("active")
+  deletedAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// CRM
+// ---------------------------------------------------------------------------
+
+model Client {
+  id           String   @id @default(cuid())
+  name         String
+  email        String?
+  phone        String?
+  city         String?
+  birthday     DateTime?
+  anniversary  DateTime?
+  primaryClientId String?
+  primary      Client?  @relation("Family", fields: [primaryClientId], references: [id])
+  members      Client[] @relation("Family")
+  totalRevenue Float    @default(0)
+  tripCount    Int      @default(0)
+  loyaltyTier  String   @default("standard") // standard | silver | gold | platinum
+  preferences  String?  // JSON
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  leads        Lead[]
+  bookings     Booking[]
+}
+
+model Lead {
+  id            String   @id @default(cuid())
+  clientId      String?
+  client        Client?  @relation(fields: [clientId], references: [id])
+  ownerId       String?
+  owner         User?    @relation("LeadOwner", fields: [ownerId], references: [id])
+  contactName   String
+  email         String?
+  phone         String?
+  city          String?
+  source        String   @default("manual") // manual | website | whatsapp | email | import | referral
+  destinationInterest String?
+  travelDates   String?
+  paxAdults     Int      @default(1)
+  paxChildren   Int      @default(0)
+  paxInfants    Int      @default(0)
+  budgetRange   String?
+  accommodationPref String?
+  specialRequirements String?
+  stage         String   @default("new_inquiry") // see pipeline
+  lostReason    String?
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  activities    LeadActivity[]
+  itineraries   Itinerary[]
+  quotations    Quotation[]
+  bookings      Booking[]
+  portalSessions PortalSession[]
+  documents     Document[]
+  messages      PortalMessage[]
+  travellers    Traveller[]
+}
+
+model LeadActivity {
+  id        String   @id @default(cuid())
+  leadId    String
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  type      String   // call | email | whatsapp | meeting | note | stage_change
+  summary   String
+  createdBy String?
+  createdAt DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------------
+// Itinerary / Quotation / Invoice / Booking (later batches, modeled now)
+// ---------------------------------------------------------------------------
+
+model Itinerary {
+  id            String   @id @default(cuid())
+  tripId        String?  @unique  // human-readable e.g. "WFT-3705416" / "RLH-2026-001"
+  referenceId   String?
+  leadId        String
+  lead          Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  version       Int      @default(1)
+  status        String   @default("draft")
+  title         String?
+  subtitle      String?  // editorial tagline e.g. "Five days of quiet luxury, between Ubud and Uluwatu"
+  narrative     String?  // 2-3 paragraph storyline shown on the portal
+  destinationIds String? // JSON array
+  departureDate DateTime?
+  totalPrice    Float    @default(0)
+  markup        Float    @default(0)
+  seasonName    String?
+  seasonMultiplier Float @default(1)
+  brief         String?
+  // AI v2 extended output (all stored as JSON strings)
+  signatureMoments     String?  // JSON: [{stay, moment, why}]
+  preDepartureChecklist String? // JSON array of strings
+  assumptions          String?  // JSON array — operational assumptions for the curator
+  clarifyingQuestions  String?  // JSON array — questions AI wants curator to confirm with client
+  alternates           String?  // JSON: [{dayNumber, swap, reason}]
+  flightSuggestions    String?  // JSON: [{leg, carrier, flightNumber, depart, arrive, note}]
+  validationReport     String?  // JSON: { issues: [], passed: boolean, retried: number }
+  createdById   String?
+  createdBy     User?    @relation("ItineraryCreator", fields: [createdById], references: [id])
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  days          ItineraryDay[]
+  stays         ItineraryStay[]
+  quotations    Quotation[]
+  changeRequests ChangeRequest[]
+}
+
+model ItineraryDay {
+  id            String  @id @default(cuid())
+  itineraryId   String
+  itinerary     Itinerary @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+  stayId        String?
+  stay          ItineraryStay? @relation(fields: [stayId], references: [id])
+  dayNumber     Int
+  date          DateTime?
+  destinationId String?
+  hotelId       String?
+  dayTitle      String?  // poetic title e.g. "Awakening in the Rice Paddies"
+  items         String?  // JSON: activities, transport, meals (legacy + AI overflow)
+  highlights    String?  // JSON array of short bullet strings shown in the PDF
+  noteCallout   String?  // single "Note: ..." callout displayed in the PDF
+  estTravelHrs  Float?   // total travel/transit hours for the day
+  notes         String?
+  services      ItineraryService[]
+}
+
+// A structured "stay" — one or more nights at the same property.
+model ItineraryStay {
+  id            String   @id @default(cuid())
+  itineraryId   String
+  itinerary     Itinerary @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+  sequence      Int      @default(1)            // 1st stay, 2nd stay, ...
+  hotelId       String?
+  hotelName     String?                          // free-text when selfBooked or off-master
+  destinationName String?
+  nights        Int      @default(1)
+  checkInDate   DateTime?
+  checkOutDate  DateTime?
+  roomCount     Int      @default(1)
+  roomType      String?                          // e.g. "Deluxe Garden View", "None"
+  mealPlan      String?                          // "Breakfast" | "Half-board" | etc.
+  paxCount      Int      @default(2)
+  selfBooked    Boolean  @default(false)         // client booked their own hotel
+  imageUrl      String?
+  notes         String?
+
+  days          ItineraryDay[]
+}
+
+// A discrete operational service inside a day — transfer, ferry, ticket, etc.
+model ItineraryService {
+  id            String   @id @default(cuid())
+  dayId         String
+  day           ItineraryDay @relation(fields: [dayId], references: [id], onDelete: Cascade)
+  sequence      Int      @default(1)
+  kind          String   // transfer | ferry | activity | ticket | meet_greet | jetty_drop | jetty_pickup | hotel_drop | flight
+  title         String
+  description   String?
+  startTime     String?  // local HH:MM
+  durationMins  Int?
+  fromLocation  String?
+  toLocation    String?
+  vehicle       String?  // "1-Sedan / Ertiga", "1-Innova Crysta", etc.
+  vendor        String?  // ferry / supplier name e.g. "Makruzz: Premium", "Green Ocean 1: Premium"
+  serviceClass  String?  // "Premium", "Royal", "Lower Deck"
+  pax           Int?     // pax count attached to this service
+  hotelId       String?
+  activityId    String?
+  transportId   String?
+  imageUrl      String?
+  notes         String?
+}
+
+// Closing-page testimonials shown on every itinerary PDF.
+model Testimonial {
+  id          String   @id @default(cuid())
+  clientName  String
+  photoUrl    String?
+  body        String
+  rating      Int      @default(5)
+  source      String?  // tripadvisor | google | instagram | direct
+  destination String?  // optional contextual tag e.g. "Andaman"
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// Editable policy document — sections rendered on the T&Cs pages of the PDF.
+model PolicyDocument {
+  id          String   @id @default(cuid())
+  key         String   @unique  // amendment | cancellation | transfer | hotel_policy | breakfast | guest_child | liability
+  title       String
+  body        String   // markdown / plain text with light formatting cues
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  updatedAt   DateTime @updatedAt
+}
+
+model Quotation {
+  id           String   @id @default(cuid())
+  leadId       String
+  lead         Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  itineraryId  String?
+  itinerary    Itinerary? @relation(fields: [itineraryId], references: [id])
+  number       String   @unique
+  version      Int      @default(1)
+  status       String   @default("draft")
+  lineItems    String?  // JSON
+  subtotal     Float    @default(0)
+  discount     Float    @default(0)
+  tax          Float    @default(0)
+  total        Float    @default(0)
+  currency     String   @default("INR")
+  fxRate       Float    @default(1) // multiplier from INR to display currency
+  validityDate DateTime?
+  approvedById String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  invoices     Invoice[]
+}
+
+model Invoice {
+  id           String   @id @default(cuid())
+  quotationId  String
+  quotation    Quotation @relation(fields: [quotationId], references: [id])
+  number       String   @unique
+  amount       Float    @default(0)
+  currency     String   @default("INR")
+  fxRate       Float    @default(1)
+  taxBreakdown String?  // JSON
+  status       String   @default("issued") // issued | partial | paid | void
+  dueDate      DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  payments     Payment[]
+}
+
+model Payment {
+  id         String   @id @default(cuid())
+  invoiceId  String
+  invoice    Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount     Float
+  method     String   // bank | cheque | upi | cash
+  reference  String?
+  date       DateTime @default(now())
+  recordedBy String?
+}
+
+model Booking {
+  id            String   @id @default(cuid())
+  leadId        String?
+  lead          Lead?    @relation(fields: [leadId], references: [id])
+  clientId      String?
+  client        Client?  @relation(fields: [clientId], references: [id])
+  quotationId   String?
+  status        String   @default("confirmed")
+  departureDate DateTime?
+  returnDate    DateTime?
+  checklist     String?  // JSON
+  npsRating     Int?     // 0-10
+  npsComment    String?
+  npsSubmittedAt DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tasks         Task[]
+  travellers    Traveller[]
+  supplierBookings SupplierBooking[]
+}
+
+model Traveller {
+  id                  String   @id @default(cuid())
+  leadId              String
+  lead                Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  bookingId           String?
+  booking             Booking? @relation(fields: [bookingId], references: [id])
+  isPrimary           Boolean  @default(false)
+  firstName           String
+  lastName            String
+  type                String   @default("adult") // adult | child | infant
+  gender              String?  // M | F | other
+  dateOfBirth         DateTime?
+  nationality         String?
+  passportNumber      String?
+  passportExpiry      DateTime?
+  passportImageUrl    String?
+  dietary             String?
+  allergies           String?
+  specialRequirements String?
+  specialOccasion     String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  visaApplications    VisaApplication[]
+}
+
+model SupplierBooking {
+  id                 String   @id @default(cuid())
+  bookingId          String
+  booking            Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  service            String   // hotel | transport | activity | visa | insurance | other
+  hotelId            String?
+  activityId         String?
+  transportId        String?
+  supplierName       String
+  contactPerson      String?
+  contactEmail       String?
+  contactPhone       String?
+  confirmationNumber String?
+  status             String   @default("pending") // pending | confirmed | waitlisted | cancelled
+  fromDate           DateTime?
+  toDate             DateTime?
+  sellPrice          Float    @default(0)
+  costPrice          Float    @default(0)
+  poNumber           String?  // auto-assigned when a PO is issued (e.g. RLH/PO/2026-27/001)
+  poIssuedAt         DateTime?
+  paidToVendor       Float    @default(0)
+  paidAt             DateTime?
+  notes              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model VisaApplication {
+  id              String    @id @default(cuid())
+  travellerId     String
+  traveller       Traveller @relation(fields: [travellerId], references: [id], onDelete: Cascade)
+  country         String
+  visaType        String    @default("Tourist")
+  status          String    @default("not_started") // not_started | docs_collected | submitted | interview | approved | rejected | stamped
+  submittedAt     DateTime?
+  approvedAt      DateTime?
+  stampedAt       DateTime?
+  referenceNumber String?
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+model Task {
+  id          String   @id @default(cuid())
+  bookingId   String?
+  booking     Booking? @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  assignedToId String?
+  assignedTo  User?    @relation("TaskAssignee", fields: [assignedToId], references: [id])
+  title       String
+  description String?
+  status      String   @default("todo") // todo | in_progress | blocked | done
+  priority    String   @default("medium") // critical | high | medium | low
+  dueDate     DateTime?
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model ChangeRequest {
+  id          String   @id @default(cuid())
+  itineraryId String
+  itinerary   Itinerary @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+  clientId    String?
+  changeType  String   // swap_hotel | add_activity | remove_activity | change_dates | adjust_pax | note
+  details     String?  // JSON
+  priceDelta  Float    @default(0)
+  status      String   @default("pending") // pending | accepted | rejected
+  createdAt   DateTime @default(now())
+}
