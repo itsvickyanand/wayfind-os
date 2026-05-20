@@ -177,9 +177,36 @@ const ANDAMAN_SEASONS = [
 ];
 
 async function main() {
-  const bali = await p.destination.findFirst({ where: { name: "Bali" } });
-  const andaman = await p.destination.findFirst({ where: { name: "Andaman" } });
-  if (!bali || !andaman) throw new Error("Bali / Andaman destination missing");
+  // Idempotent: create Bali + Andaman destinations if they don't exist.
+  // (seed.ts seeds the legacy 6-destination set; this script owns the
+  // currently-active operating destinations.)
+  const bali =
+    (await p.destination.findFirst({ where: { name: "Bali" } })) ??
+    (await p.destination.create({
+      data: {
+        name: "Bali",
+        country: "Indonesia",
+        region: "South-East Asia",
+        type: "international",
+        visaRequired: false,
+        bestSeason: "Apr-Oct",
+        description: "Curated Bali journeys — Ubud, Uluwatu, Seminyak, Munduk.",
+      },
+    }));
+  const andaman =
+    (await p.destination.findFirst({ where: { name: "Andaman" } })) ??
+    (await p.destination.create({
+      data: {
+        name: "Andaman",
+        country: "India",
+        region: "Andaman & Nicobar",
+        type: "domestic",
+        visaRequired: false,
+        bestSeason: "Oct-May",
+        description:
+          "Curated Andaman journeys — Havelock, Neil Island, Port Blair.",
+      },
+    }));
 
   // Hotels
   for (let i = 0; i < BALI_HOTELS.length; i++) {
