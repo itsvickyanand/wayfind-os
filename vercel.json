@@ -8,7 +8,7 @@
       "maxDuration": 30
     },
     "src/app/(app)/itineraries/actions.ts": {
-      "maxDuration": 60
+      "maxDuration": 120
     }
   }
 }

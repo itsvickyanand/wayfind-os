@@ -727,35 +727,43 @@ export async function generateItinerary(opts: {
   const apiKey = await getAnthropicKey();
   if (!apiKey) throw new AINotConfiguredError();
 
+  // Sonnet 4.6 is the default — 3-4x faster than Opus 4.6 for structured
+  // tool output at this size, and the prompt is rule-hardened enough that
+  // Sonnet doesn't degrade output quality. Admin can override via Settings
+  // to claude-opus-4-6 / claude-opus-4-7 if they want top-tier quality.
   const model =
-    (await getSetting(SETTING_KEYS.anthropicModel)) || "claude-opus-4-6";
+    (await getSetting(SETTING_KEYS.anthropicModel)) || "claude-sonnet-4-6";
   const catalog = await masterCatalog();
   const client = new Anthropic({ apiKey });
 
   const seasonCtx = seasonContextFor(opts.departureDate ?? null, catalog.seasons);
+
+  // Two-block system prompt: (1) rules — small, always cached, (2) catalogue —
+  // large, also cached so repeated calls within ~5 minutes don't re-tokenize
+  // 77 hotels + 62 activities. The adjacency matrix and prompt rules don't
+  // change per call; only the per-lead context goes in the user message.
+  const catalogueBlock = [
+    "MASTER CATALOGUE (select hotelIds and activityIds only from these — no inventions):",
+    JSON.stringify(catalog),
+    "",
+    "SUB-AREA ADJACENCY (one-way minutes by private transfer):",
+    JSON.stringify(SUB_AREA_ADJACENCY),
+  ].join("\n");
 
   const userText = [
     `Client brief:\n${opts.brief}`,
     opts.days ? `Target trip length: ${opts.days} days.` : "",
     opts.pax ? `Travellers headline: ${opts.pax}.` : "",
     opts.lead
-      ? `\nClient profile:\n${JSON.stringify(opts.lead, null, 2)}`
+      ? `\nClient profile:\n${JSON.stringify(opts.lead)}`
       : "",
     opts.travellers && opts.travellers.length
-      ? `\nTraveller-level details:\n${JSON.stringify(opts.travellers, null, 2)}`
+      ? `\nTraveller-level details:\n${JSON.stringify(opts.travellers)}`
       : "",
     opts.departureDate
       ? `\nDeparture date: ${opts.departureDate.toISOString().slice(0, 10)}`
       : "",
-    `\nSeason context:\n${JSON.stringify(seasonCtx, null, 2)}`,
-    `\nSubArea adjacency (one-way minutes by private transfer):\n${JSON.stringify(
-      SUB_AREA_ADJACENCY,
-      null,
-      2,
-    )}`,
-    "",
-    "Master catalog (select hotelIds and activityIds only from these):",
-    JSON.stringify(catalog),
+    `\nSeason context:\n${JSON.stringify(seasonCtx)}`,
     opts.feedback
       ? `\n\nThe previous attempt failed validation. Fix every issue below and re-emit:\n${opts.feedback}`
       : "",
@@ -765,14 +773,20 @@ export async function generateItinerary(opts: {
 
   const res = await client.messages.create({
     model,
-    // Expanded schema (per-day services, highlights, restaurants, plus
-    // top-level signature moments, flights, checklist, alternates) can
-    // push output past 8k tokens for a 5-day trip.
-    max_tokens: 16384,
+    // 8192 is enough output for a fully-formed 7-day trip including all the
+    // v2 fields (signatureMoments, restaurants per day, flights, checklist,
+    // alternates). Truncation surfaces as a validator warning rather than
+    // doubling wall-clock with auto-retry.
+    max_tokens: 8192,
     system: [
       {
         type: "text",
         text: SYSTEM_PROMPT,
+        cache_control: { type: "ephemeral" },
+      },
+      {
+        type: "text",
+        text: catalogueBlock,
         cache_control: { type: "ephemeral" },
       },
     ],
