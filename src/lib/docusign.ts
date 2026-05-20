@@ -69,7 +69,7 @@ type DocuSignConfig = {
   userId: string;
   accountId: string;
   baseUri: string;       // e.g. https://demo.docusign.net (no /restapi/...)
-  oauthHost: string;     // account-d.docusign.net (demo) / account.docusign.net (prod)
+  oauthHost: string;     // account-d.docusign.com (demo) / account.docusign.com (prod)
   privateKey: string;    // PEM
 };
 
@@ -91,7 +91,7 @@ async function loadConfig(): Promise<DocuSignConfig> {
     userId,
     accountId,
     baseUri: baseUri.replace(/\/+$/, ""),
-    oauthHost: oauthHost || "account-d.docusign.net",
+    oauthHost: oauthHost || "account-d.docusign.com",
     privateKey,
   };
 }

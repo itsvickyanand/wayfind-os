@@ -36,7 +36,7 @@ export default async function SettingsPage() {
   const docusignConsentUrl = hasDocusign
     ? await buildConsentUrl({
         integrationKey: s[SETTING_KEYS.docusignIntegrationKey],
-        oauthHost: s[SETTING_KEYS.docusignOauthHost] || "account-d.docusign.net",
+        oauthHost: s[SETTING_KEYS.docusignOauthHost] || "account-d.docusign.com",
         publicUrl,
       })
     : null;
@@ -245,14 +245,14 @@ export default async function SettingsPage() {
                 <Select
                   name={SETTING_KEYS.docusignOauthHost}
                   defaultValue={
-                    s[SETTING_KEYS.docusignOauthHost] ?? "account-d.docusign.net"
+                    s[SETTING_KEYS.docusignOauthHost] ?? "account-d.docusign.com"
                   }
                 >
-                  <option value="account-d.docusign.net">
-                    account-d.docusign.net (Demo)
+                  <option value="account-d.docusign.com">
+                    account-d.docusign.com (Demo)
                   </option>
-                  <option value="account.docusign.net">
-                    account.docusign.net (Production)
+                  <option value="account.docusign.com">
+                    account.docusign.com (Production)
                   </option>
                 </Select>
               </Field>
