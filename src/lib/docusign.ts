@@ -36,11 +36,15 @@ export async function buildConsentUrl(opts: {
     "https://wayfind-os.vercel.app"
   ).replace(/\/+$/, "");
   const redirectUri = `${publicUrl}/api/portal/docusign/consent-return`;
+  // prompt=login forces DocuSign to show the login screen even if there's
+  // an active session — guards against the "auto-redirected without Allow
+  // screen" trap where consent ends up bound to the wrong account.
   return (
     `https://${opts.oauthHost}/oauth/auth?response_type=code` +
     `&scope=signature%20impersonation` +
     `&client_id=${opts.integrationKey}` +
-    `&redirect_uri=${encodeURIComponent(redirectUri)}`
+    `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+    `&prompt=login`
   );
 }
 
