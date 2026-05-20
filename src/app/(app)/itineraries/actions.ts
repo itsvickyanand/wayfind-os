@@ -132,9 +132,12 @@ export async function generateAiItinerary(formData: FormData) {
     // model token limit, network error.
     const message =
       e instanceof Error ? e.message : "Unknown AI generation error";
+    // Pull e.cause if present (Node's fetch buries the real reason there)
+    const cause = (e as { cause?: { message?: string } })?.cause?.message;
+    const full = cause ? `${message} (cause: ${cause})` : message;
     console.error("[generateAiItinerary] failed:", e);
     await setToast(
-      `AI generation failed: ${message.slice(0, 220)}`,
+      `AI generation failed: ${full.slice(0, 500)}`,
       "warning",
     );
     redirect("/itineraries/new");

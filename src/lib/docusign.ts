@@ -128,11 +128,24 @@ async function getAccessToken(cfg: DocuSignConfig): Promise<string> {
     grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
     assertion: jwt,
   });
-  const res = await fetch(`https://${cfg.oauthHost}/oauth/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body,
-  });
+  const tokenUrl = `https://${cfg.oauthHost}/oauth/token`;
+  let res: Response;
+  try {
+    res = await fetch(tokenUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+  } catch (e) {
+    // Node's fetch throws TypeError "fetch failed" with the real reason on
+    // `cause`. Surface that so the curator doesn't see a useless message.
+    const causeMsg =
+      (e as { cause?: { message?: string } })?.cause?.message ??
+      (e instanceof Error ? e.message : "unknown");
+    throw new Error(
+      `Could not reach DocuSign OAuth (${tokenUrl}): ${causeMsg}`,
+    );
+  }
   if (!res.ok) {
     const txt = await res.text();
     // Surface the well-known consent_required case so the curator can grant it.
@@ -162,13 +175,20 @@ async function dsFetch(
   init?: RequestInit,
 ): Promise<Response> {
   const url = `${cfg.baseUri}/restapi/v2.1/accounts/${cfg.accountId}${path}`;
-  return fetch(url, {
-    ...init,
-    headers: {
-      ...(init?.headers ?? {}),
-      Authorization: `Bearer ${token}`,
-    },
-  });
+  try {
+    return await fetch(url, {
+      ...init,
+      headers: {
+        ...(init?.headers ?? {}),
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  } catch (e) {
+    const causeMsg =
+      (e as { cause?: { message?: string } })?.cause?.message ??
+      (e instanceof Error ? e.message : "unknown");
+    throw new Error(`Could not reach DocuSign (${url}): ${causeMsg}`);
+  }
 }
 
 export type CreateEnvelopeInput = {

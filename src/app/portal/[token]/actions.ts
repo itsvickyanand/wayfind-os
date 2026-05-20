@@ -263,10 +263,13 @@ export async function requestAuthorizeAndSign(
       };
     }
     console.error("[requestAuthorizeAndSign] failed:", e);
+    const baseMsg =
+      e instanceof Error ? e.message : "Unknown DocuSign error";
+    const cause = (e as { cause?: { message?: string } })?.cause?.message;
     return {
       ok: false,
       reason: "error",
-      message: e instanceof Error ? e.message : "Unknown DocuSign error",
+      message: cause ? `${baseMsg} (cause: ${cause})` : baseMsg,
     };
   }
 }
