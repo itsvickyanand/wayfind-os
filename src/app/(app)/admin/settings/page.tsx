@@ -1,5 +1,6 @@
 import { requirePermission } from "@/lib/session";
 import { getSettings, SETTING_KEYS } from "@/lib/settings";
+import { buildConsentUrl } from "@/lib/docusign";
 import {
   PageHeader,
   Card,
@@ -24,6 +25,21 @@ export default async function SettingsPage() {
     Boolean(s[SETTING_KEYS.docusignAccountId]) &&
     Boolean(s[SETTING_KEYS.docusignBaseUri]) &&
     Boolean(s[SETTING_KEYS.docusignPrivateKey]);
+
+  // Pre-compute the consent URL + the exact redirect_uri the curator must
+  // register in DocuSign Apps and Keys. Both shown in the UI.
+  const publicUrl = (
+    s[SETTING_KEYS.publicUrl] ||
+    "https://wayfind-os.vercel.app"
+  ).replace(/\/+$/, "");
+  const docusignRedirectUri = `${publicUrl}/api/portal/docusign/consent-return`;
+  const docusignConsentUrl = hasDocusign
+    ? await buildConsentUrl({
+        integrationKey: s[SETTING_KEYS.docusignIntegrationKey],
+        oauthHost: s[SETTING_KEYS.docusignOauthHost] || "account-d.docusign.net",
+        publicUrl,
+      })
+    : null;
 
   return (
     <div className="max-w-3xl">
@@ -261,12 +277,47 @@ export default async function SettingsPage() {
                 className="w-full rounded-md border border-line bg-background/40 px-3 py-2 font-mono text-xs"
               />
             </Field>
-            <p className="text-xs text-muted">
-              On first use the impersonation user must grant consent. If you see
-              a &ldquo;consent required&rdquo; error in the portal, open the
-              consent URL we surface there once (signed in as that user in
-              DocuSign), then retry.
-            </p>
+            <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/60 p-4 text-xs">
+              <div className="font-medium text-amber-900">
+                One-time setup: grant consent in DocuSign
+              </div>
+              <div className="text-amber-800">
+                Before <strong>Authorise &amp; Sign</strong> works, the
+                impersonation user must grant our app permission to act on
+                their behalf — that&rsquo;s the JWT grant flow.
+              </div>
+              <ol className="ml-4 list-decimal space-y-1.5 text-amber-800">
+                <li>
+                  In DocuSign Admin → <em>Apps and Keys</em> → your app →{" "}
+                  <em>Additional settings</em> → <strong>Redirect URIs</strong>,
+                  add this <strong>exact</strong> URL (case-sensitive, trailing
+                  slash matters):
+                  <div className="mt-1 rounded bg-white px-2.5 py-1.5 font-mono text-[11px] text-amber-900 ring-1 ring-amber-200">
+                    {docusignRedirectUri}
+                  </div>
+                </li>
+                <li>
+                  Open the consent URL below (in the same browser session as
+                  the DocuSign impersonation user) and click{" "}
+                  <strong>Allow</strong>:
+                </li>
+              </ol>
+              {docusignConsentUrl ? (
+                <a
+                  href={docusignConsentUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-md bg-amber-900 px-3 py-1.5 text-xs font-medium text-amber-50 hover:bg-amber-950"
+                >
+                  Open DocuSign consent page →
+                </a>
+              ) : (
+                <span className="italic text-amber-800">
+                  Save the DocuSign credentials above first — then this becomes
+                  a clickable link.
+                </span>
+              )}
+            </div>
           </Section>
 
           <SubmitButton pendingText="Saving…">Save Settings</SubmitButton>

@@ -19,6 +19,31 @@
 import { createSign } from "node:crypto";
 import { getSetting, SETTING_KEYS } from "@/lib/settings";
 
+// Build the consent URL DocuSign needs the impersonation user to click once.
+// CRITICAL: the redirect_uri MUST exactly match a Redirect URI registered on
+// the DocuSign app in Admin → Apps and Keys (trailing slashes are significant).
+// We default to PUBLIC_URL + "/api/portal/docusign/consent-return" — make sure
+// that exact string is in the DocuSign Redirect URIs list.
+export async function buildConsentUrl(opts: {
+  integrationKey: string;
+  oauthHost: string;
+  publicUrl?: string | null;
+}): Promise<string> {
+  const publicUrl = (
+    opts.publicUrl ||
+    (await getSetting(SETTING_KEYS.publicUrl)) ||
+    process.env.PUBLIC_URL ||
+    "https://wayfind-os.vercel.app"
+  ).replace(/\/+$/, "");
+  const redirectUri = `${publicUrl}/api/portal/docusign/consent-return`;
+  return (
+    `https://${opts.oauthHost}/oauth/auth?response_type=code` +
+    `&scope=signature%20impersonation` +
+    `&client_id=${opts.integrationKey}` +
+    `&redirect_uri=${encodeURIComponent(redirectUri)}`
+  );
+}
+
 export class DocuSignNotConfiguredError extends Error {
   constructor() {
     super(
@@ -112,11 +137,10 @@ async function getAccessToken(cfg: DocuSignConfig): Promise<string> {
     const txt = await res.text();
     // Surface the well-known consent_required case so the curator can grant it.
     if (txt.includes("consent_required")) {
-      const consentUrl =
-        `https://${cfg.oauthHost}/oauth/auth?response_type=code` +
-        `&scope=signature%20impersonation` +
-        `&client_id=${cfg.integrationKey}` +
-        `&redirect_uri=https%3A%2F%2Fwww.docusign.com`;
+      const consentUrl = await buildConsentUrl({
+        integrationKey: cfg.integrationKey,
+        oauthHost: cfg.oauthHost,
+      });
       throw new DocuSignConsentRequiredError(consentUrl);
     }
     throw new Error(
