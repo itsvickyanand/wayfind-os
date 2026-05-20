@@ -7,6 +7,7 @@ import {
   verifyOtpAction,
   submitChangeRequests,
   approveItinerary,
+  requestAuthorizeAndSign,
   sendPortalMessage,
   uploadPortalDocument,
   submitNps,
@@ -310,6 +311,7 @@ export default async function PortalPage({
       }
       submitChanges={submitChangeRequests}
       approve={approveItinerary}
+      authorizeAndSign={requestAuthorizeAndSign}
       sendMessage={sendPortalMessage}
       uploadDoc={uploadPortalDocument}
       destinationCovers={destinationCovers}

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/session";
+import { getPortalLeadId } from "@/lib/portal";
 import { getBrand } from "@/lib/brand";
 import {
   getPolicies,
@@ -61,9 +62,22 @@ export async function GET(
   _req: Request,
   ctx: { params: Promise<{ id: string }> },
 ) {
-  const user = await getSessionUser();
-  if (!user) return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;
+
+  // Auth: either a staff session, OR a portal session for the lead that owns
+  // this itinerary. The portal "Authorise & Sign" action needs the same PDF.
+  const user = await getSessionUser();
+  if (!user) {
+    const portalLead = await getPortalLeadId();
+    if (!portalLead) return new NextResponse("Unauthorized", { status: 401 });
+    const owning = await prisma.itinerary.findUnique({
+      where: { id },
+      select: { leadId: true },
+    });
+    if (!owning || owning.leadId !== portalLead) {
+      return new NextResponse("Unauthorized", { status: 401 });
+    }
+  }
 
   const it = await prisma.itinerary.findUnique({
     where: { id },

@@ -18,6 +18,12 @@ export default async function SettingsPage() {
   const hasTwilio = Boolean(s[SETTING_KEYS.twilioToken]);
   const hasWati = Boolean(s[SETTING_KEYS.watiToken]);
   const provider = s[SETTING_KEYS.whatsappProvider] ?? "none";
+  const hasDocusign =
+    Boolean(s[SETTING_KEYS.docusignIntegrationKey]) &&
+    Boolean(s[SETTING_KEYS.docusignUserId]) &&
+    Boolean(s[SETTING_KEYS.docusignAccountId]) &&
+    Boolean(s[SETTING_KEYS.docusignBaseUri]) &&
+    Boolean(s[SETTING_KEYS.docusignPrivateKey]);
 
   return (
     <div className="max-w-3xl">
@@ -182,6 +188,85 @@ export default async function SettingsPage() {
                 />
               </Field>
             </div>
+          </Section>
+
+          {/* DOCUSIGN — e-signature via the JWT grant flow */}
+          <Section
+            title="DocuSign · Authorise & Sign"
+            badge={hasDocusign ? "configured" : "not configured"}
+            tone={hasDocusign ? "green" : "red"}
+          >
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Integration Key (Client ID)">
+                <Input
+                  name={SETTING_KEYS.docusignIntegrationKey}
+                  defaultValue={s[SETTING_KEYS.docusignIntegrationKey] ?? ""}
+                  placeholder="8ab271d8-…"
+                />
+              </Field>
+              <Field label="Impersonation User ID">
+                <Input
+                  name={SETTING_KEYS.docusignUserId}
+                  defaultValue={s[SETTING_KEYS.docusignUserId] ?? ""}
+                  placeholder="668bcdd0-…"
+                />
+              </Field>
+              <Field label="API Account ID">
+                <Input
+                  name={SETTING_KEYS.docusignAccountId}
+                  defaultValue={s[SETTING_KEYS.docusignAccountId] ?? ""}
+                  placeholder="d948989b-…"
+                />
+              </Field>
+              <Field label="Account Base URI">
+                <Input
+                  name={SETTING_KEYS.docusignBaseUri}
+                  defaultValue={s[SETTING_KEYS.docusignBaseUri] ?? ""}
+                  placeholder="https://demo.docusign.net"
+                />
+              </Field>
+              <Field label="OAuth Host">
+                <Select
+                  name={SETTING_KEYS.docusignOauthHost}
+                  defaultValue={
+                    s[SETTING_KEYS.docusignOauthHost] ?? "account-d.docusign.net"
+                  }
+                >
+                  <option value="account-d.docusign.net">
+                    account-d.docusign.net (Demo)
+                  </option>
+                  <option value="account.docusign.net">
+                    account.docusign.net (Production)
+                  </option>
+                </Select>
+              </Field>
+              <Field label="Return URL (optional)">
+                <Input
+                  name={SETTING_KEYS.docusignReturnUrl}
+                  defaultValue={s[SETTING_KEYS.docusignReturnUrl] ?? ""}
+                  placeholder="(defaults to Public URL)"
+                />
+              </Field>
+            </div>
+            <Field label="RSA Private Key (PEM)">
+              <textarea
+                name={SETTING_KEYS.docusignPrivateKey}
+                rows={6}
+                defaultValue={
+                  s[SETTING_KEYS.docusignPrivateKey]
+                    ? "•••••••••••••• PEM stored, paste new to replace"
+                    : ""
+                }
+                placeholder="-----BEGIN RSA PRIVATE KEY-----…"
+                className="w-full rounded-md border border-line bg-background/40 px-3 py-2 font-mono text-xs"
+              />
+            </Field>
+            <p className="text-xs text-muted">
+              On first use the impersonation user must grant consent. If you see
+              a &ldquo;consent required&rdquo; error in the portal, open the
+              consent URL we surface there once (signed in as that user in
+              DocuSign), then retry.
+            </p>
           </Section>
 
           <SubmitButton pendingText="Saving…">Save Settings</SubmitButton>

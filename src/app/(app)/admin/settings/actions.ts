@@ -60,6 +60,23 @@ export async function saveSettings(formData: FormData) {
     String(formData.get("wati_base_url") || "").trim(),
   );
 
+  // DocuSign — accept new values, keep existing on blank/masked submission.
+  for (const key of [
+    SETTING_KEYS.docusignIntegrationKey,
+    SETTING_KEYS.docusignUserId,
+    SETTING_KEYS.docusignAccountId,
+    SETTING_KEYS.docusignBaseUri,
+    SETTING_KEYS.docusignOauthHost,
+    SETTING_KEYS.docusignReturnUrl,
+  ] as const) {
+    const v = String(formData.get(key) || "").trim();
+    if (v) await setSetting(key, v);
+  }
+  const dsKey = String(formData.get(SETTING_KEYS.docusignPrivateKey) || "");
+  if (dsKey && !dsKey.includes("•") && dsKey.includes("BEGIN")) {
+    await setSetting(SETTING_KEYS.docusignPrivateKey, dsKey);
+  }
+
   await audit(user.id, "settings.update", "SystemSetting");
   await setToast("Settings saved");
   revalidatePath("/admin/settings");

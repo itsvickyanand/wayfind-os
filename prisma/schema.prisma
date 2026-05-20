@@ -342,6 +342,7 @@ model Lead {
   documents     Document[]
   messages      PortalMessage[]
   travellers    Traveller[]
+  signingEnvelopes SigningEnvelope[]
 }
 
 model LeadActivity {
@@ -393,6 +394,7 @@ model Itinerary {
   stays         ItineraryStay[]
   quotations    Quotation[]
   changeRequests ChangeRequest[]
+  signingEnvelopes SigningEnvelope[]
 }
 
 model ItineraryDay {
@@ -656,4 +658,31 @@ model ChangeRequest {
   priceDelta  Float    @default(0)
   status      String   @default("pending") // pending | accepted | rejected
   createdAt   DateTime @default(now())
+}
+
+// DocuSign e-signature envelope tied to an itinerary's "Authorize & Sign" flow.
+// The portal's authorize button kicks off an envelope; DocuSign Connect (or
+// a recipient-view return) updates status when the client completes signing.
+model SigningEnvelope {
+  id            String   @id @default(cuid())
+  provider      String   @default("docusign") // docusign | other (placeholder)
+  leadId        String
+  lead          Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  itineraryId   String
+  itinerary     Itinerary @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+  envelopeId    String?  @unique  // DocuSign envelope id
+  status        String   @default("created") // created | sent | delivered | completed | declined | voided
+  signerEmail   String
+  signerName    String
+  sentAt        DateTime?
+  completedAt   DateTime?
+  signedPdfUrl  String?  // URL to the signed PDF stored as a Document
+  declineReason String?
+  rawEvent      String?  // last Connect payload for debugging
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([leadId])
+  @@index([itineraryId])
+  @@index([status])
 }

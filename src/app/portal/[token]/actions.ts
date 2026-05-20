@@ -8,6 +8,13 @@ import { prisma } from "@/lib/prisma";
 import { verifyOtp, getPortalLeadId, tokenLeadId } from "@/lib/portal";
 import { notify } from "@/lib/notify";
 import { recomputeClientLoyalty } from "@/lib/loyalty";
+import {
+  createEnvelopeForItinerary,
+  recipientView,
+  DocuSignNotConfiguredError,
+  DocuSignConsentRequiredError,
+} from "@/lib/docusign";
+import { getSetting, SETTING_KEYS } from "@/lib/settings";
 
 async function authLead(token: string): Promise<string> {
   const cookieLead = await getPortalLeadId();
@@ -135,6 +142,143 @@ export async function approveItinerary(token: string, itineraryId: string) {
     },
   });
   revalidatePath(`/portal/${token}`);
+}
+
+export type AuthorizeAndSignResult =
+  | { ok: true; signingUrl: string; envelopeId: string }
+  | { ok: false; reason: "not_configured" | "consent_required" | "error"; message: string; consentUrl?: string };
+
+// Portal "Authorize & Sign" — renders the itinerary PDF, pushes it into a
+// DocuSign envelope (embedded signing, clientUserId = leadId), and returns
+// the recipient-view URL the portal iframes. Itinerary status moves to
+// `approved` only when the DocuSign return route confirms completion.
+export async function requestAuthorizeAndSign(
+  token: string,
+  itineraryId: string,
+): Promise<AuthorizeAndSignResult> {
+  const leadId = await authLead(token);
+  const lead = await prisma.lead.findUnique({ where: { id: leadId } });
+  if (!lead) return { ok: false, reason: "error", message: "Lead not found" };
+  if (!lead.email) {
+    return {
+      ok: false,
+      reason: "error",
+      message: "We need an email on file for the lead before sending a signature request.",
+    };
+  }
+  const itinerary = await prisma.itinerary.findFirst({
+    where: { id: itineraryId, leadId },
+  });
+  if (!itinerary) {
+    return { ok: false, reason: "error", message: "Itinerary not found" };
+  }
+
+  // Render the existing WayFind-style itinerary PDF in-memory by forwarding
+  // this request's portal session cookie so the PDF route's auth check passes.
+  let pdfBuffer: Buffer;
+  try {
+    const { cookies } = await import("next/headers");
+    const jar = await cookies();
+    const cookieHeader = jar
+      .getAll()
+      .map((c) => `${c.name}=${c.value}`)
+      .join("; ");
+    const baseUrl =
+      (await getSetting(SETTING_KEYS.publicUrl)) ||
+      process.env.PUBLIC_URL ||
+      "http://localhost:3000";
+    const pdfUrl = `${baseUrl.replace(/\/+$/, "")}/api/pdf/itinerary/${itineraryId}`;
+    const res = await fetch(pdfUrl, {
+      headers: cookieHeader ? { cookie: cookieHeader } : undefined,
+    });
+    if (!res.ok) {
+      throw new Error(`PDF render failed: ${res.status}`);
+    }
+    const ab = await res.arrayBuffer();
+    pdfBuffer = Buffer.from(ab);
+  } catch (e) {
+    return {
+      ok: false,
+      reason: "error",
+      message: `Could not render itinerary PDF: ${e instanceof Error ? e.message : "unknown"}`,
+    };
+  }
+
+  const signerName = lead.contactName;
+  const fileName = `itinerary-${itinerary.tripId ?? itineraryId.slice(-6)}.pdf`;
+
+  try {
+    const env = await createEnvelopeForItinerary({
+      pdf: pdfBuffer,
+      pdfFileName: fileName,
+      emailSubject: `Authorise & sign your journey · ${itinerary.title ?? "Itinerary"}`,
+      emailBody:
+        "Your private journey has been prepared. Please review and sign to confirm. Once signed, we begin booking confirmations immediately.",
+      signer: {
+        email: lead.email,
+        name: signerName,
+        clientUserId: leadId, // embedded signing
+      },
+    });
+
+    // Persist the envelope so we can correlate the return callback.
+    await prisma.signingEnvelope.create({
+      data: {
+        leadId,
+        itineraryId,
+        provider: "docusign",
+        envelopeId: env.envelopeId,
+        status: env.status,
+        signerEmail: lead.email,
+        signerName,
+        sentAt: new Date(),
+      },
+    });
+
+    // Return URL — DocuSign will redirect here after sign / decline / etc.
+    const publicUrl =
+      (await getSetting(SETTING_KEYS.publicUrl)) ||
+      process.env.PUBLIC_URL ||
+      "http://localhost:3000";
+    const returnUrl = `${publicUrl.replace(/\/+$/, "")}/api/portal/docusign/return?envelopeId=${encodeURIComponent(env.envelopeId)}&token=${encodeURIComponent(token)}&itineraryId=${encodeURIComponent(itineraryId)}`;
+
+    const view = await recipientView({
+      envelopeId: env.envelopeId,
+      signer: { email: lead.email, name: signerName, clientUserId: leadId },
+      returnUrl,
+    });
+    await prisma.portalMessage.create({
+      data: {
+        leadId,
+        sender: "client",
+        body: "Started DocuSign signing.",
+      },
+    });
+    return { ok: true, signingUrl: view.url, envelopeId: env.envelopeId };
+  } catch (e) {
+    if (e instanceof DocuSignNotConfiguredError) {
+      return {
+        ok: false,
+        reason: "not_configured",
+        message: e.message,
+      };
+    }
+    if (e instanceof DocuSignConsentRequiredError) {
+      return {
+        ok: false,
+        reason: "consent_required",
+        message:
+          "Open the consent URL once (logged in as the DocuSign admin) to grant impersonation, then retry.",
+        consentUrl: e.consentUrl,
+      };
+    }
+    console.error("[requestAuthorizeAndSign] failed:", e);
+    return {
+      ok: false,
+      reason: "error",
+      message: e instanceof Error ? e.message : "Unknown DocuSign error",
+    };
+  }
 }
 
 export async function submitNps(

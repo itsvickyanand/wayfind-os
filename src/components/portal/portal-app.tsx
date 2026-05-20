@@ -140,6 +140,18 @@ type Props = {
     payloadJson: string,
   ) => Promise<void>;
   approve?: (token: string, itineraryId: string) => Promise<void>;
+  authorizeAndSign?: (
+    token: string,
+    itineraryId: string,
+  ) => Promise<
+    | { ok: true; signingUrl: string; envelopeId: string }
+    | {
+        ok: false;
+        reason: "not_configured" | "consent_required" | "error";
+        message: string;
+        consentUrl?: string;
+      }
+  >;
   sendMessage?: (token: string, formData: FormData) => Promise<void>;
   uploadDoc?: (token: string, formData: FormData) => Promise<void>;
   destinationCovers?: Record<string, { name: string; coverUrl: string | null }>;
@@ -205,6 +217,7 @@ function PortalAppInner({
   consultant,
   submitChanges,
   approve,
+  authorizeAndSign,
   sendMessage,
   uploadDoc,
   destinationCovers = {},
@@ -244,6 +257,13 @@ function PortalAppInner({
   const [submitted, setSubmitted] = useState(false);
   const [approving, setApproving] = useState(false);
   const [conciergeOpen, setConciergeOpen] = useState(false);
+  // DocuSign embedded signing state
+  const [signing, setSigning] = useState<
+    | { stage: "idle" }
+    | { stage: "preparing" }
+    | { stage: "ready"; url: string; envelopeId: string }
+    | { stage: "error"; message: string; consentUrl?: string }
+  >({ stage: "idle" });
 
   const hotelMap = useMemo(
     () => new Map(masters.hotels.map((h) => [h.id, h])),
@@ -366,6 +386,28 @@ function PortalAppInner({
     startTransition(async () => {
       await approve(token, itinerary.id);
       setApproving(false);
+    });
+  }
+
+  function onAuthorizeAndSign() {
+    if (!authorizeAndSign) return;
+    setSigning({ stage: "preparing" });
+    startTransition(async () => {
+      const res = await authorizeAndSign(token, itinerary.id);
+      if (res.ok) {
+        setSigning({
+          stage: "ready",
+          url: res.signingUrl,
+          envelopeId: res.envelopeId,
+        });
+      } else {
+        setSigning({
+          stage: "error",
+          message: res.message,
+          consentUrl:
+            res.reason === "consent_required" ? res.consentUrl : undefined,
+        });
+      }
     });
   }
 
@@ -919,18 +961,18 @@ function PortalAppInner({
               </div>
             </section>
 
-            {/* APPROVAL CEREMONY */}
-            {!approved && approve && (
+            {/* AUTHORISE & SIGN — DocuSign-backed signing ceremony */}
+            {!approved && (approve || authorizeAndSign) && (
               <section className="mt-16">
                 <div className="overflow-hidden rounded-2xl border border-line bg-surface">
                   <div className="border-b border-line bg-background/60 px-8 py-5">
-                    <Eyebrow>Authorize this journey</Eyebrow>
+                    <Eyebrow>Authorise &amp; Sign</Eyebrow>
                   </div>
                   <div className="px-8 py-8">
                     <p className="max-w-xl font-display text-2xl leading-snug text-foreground">
-                      &ldquo;I authorize Red Letter Holidays to proceed with
-                      the confirmation of this journey, at the quoted
-                      investment of {inr(quotationTotal)}.&rdquo;
+                      &ldquo;I authorise the proceedings of this journey, at
+                      the quoted investment of {inr(quotationTotal)}, and sign
+                      below to confirm.&rdquo;
                     </p>
                     <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2">
                       <div>
@@ -954,17 +996,99 @@ function PortalAppInner({
                         </div>
                       </div>
                     </div>
-                    {!approving ? (
-                      <button
-                        onClick={() => setApproving(true)}
-                        className="mt-8 inline-flex items-center gap-2 rounded-full bg-foreground px-8 py-3 text-sm font-semibold text-background transition-colors hover:bg-brand"
-                      >
-                        Authorize the journey →
-                      </button>
-                    ) : (
-                      <div className="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-5">
+
+                    {/* Primary CTA: Authorize & Sign (DocuSign).
+                        Falls back to the legacy approve() if DocuSign isn't
+                        wired up. */}
+                    {signing.stage === "idle" && (
+                      <div className="mt-8 flex flex-wrap items-center gap-3">
+                        {authorizeAndSign && (
+                          <button
+                            onClick={onAuthorizeAndSign}
+                            disabled={pending}
+                            className="inline-flex items-center gap-2 rounded-full bg-foreground px-8 py-3 text-sm font-semibold text-background transition-colors hover:bg-brand disabled:opacity-60"
+                          >
+                            Authorise &amp; Sign →
+                          </button>
+                        )}
+                        {!authorizeAndSign && approve && (
+                          <button
+                            onClick={() => setApproving(true)}
+                            className="inline-flex items-center gap-2 rounded-full bg-foreground px-8 py-3 text-sm font-semibold text-background transition-colors hover:bg-brand"
+                          >
+                            Authorise the journey →
+                          </button>
+                        )}
+                        <span className="text-xs text-muted">
+                          Signed digitally via DocuSign. We email you a
+                          countersigned copy when you finish.
+                        </span>
+                      </div>
+                    )}
+
+                    {signing.stage === "preparing" && (
+                      <div className="mt-8 rounded-xl border border-line bg-background/40 p-5 text-sm text-muted">
+                        Preparing your signing envelope and rendering your
+                        itinerary PDF…
+                      </div>
+                    )}
+
+                    {signing.stage === "ready" && (
+                      <div className="mt-8 overflow-hidden rounded-xl border border-line bg-background/40">
+                        <div className="flex items-center justify-between border-b border-line px-4 py-2 text-xs text-muted">
+                          <span>Sign below to confirm your journey</span>
+                          <a
+                            href={signing.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded-full border border-line px-3 py-1 text-[11px] font-medium text-foreground hover:bg-surface"
+                          >
+                            Open in new tab
+                          </a>
+                        </div>
+                        <iframe
+                          src={signing.url}
+                          title="DocuSign — Authorise & Sign"
+                          className="block h-[720px] w-full border-0"
+                        />
+                      </div>
+                    )}
+
+                    {signing.stage === "error" && (
+                      <div className="mt-8 rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">
+                        <p className="font-medium">
+                          We couldn&rsquo;t start the signing flow.
+                        </p>
+                        <p className="mt-1">{signing.message}</p>
+                        {signing.consentUrl && (
+                          <p className="mt-2 text-xs">
+                            DocuSign admin only:{" "}
+                            <a
+                              href={signing.consentUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline"
+                            >
+                              grant impersonation consent here
+                            </a>
+                            , then retry.
+                          </p>
+                        )}
+                        <button
+                          onClick={() => setSigning({ stage: "idle" })}
+                          className="mt-3 rounded-full border border-rose-300 bg-white px-4 py-1.5 text-xs font-medium text-rose-700"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Legacy "two-step approve" path — only shown when the
+                        curator hasn't wired DocuSign at all. */}
+                    {approving && !authorizeAndSign && (
+                      <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-5">
                         <p className="text-sm text-amber-800">
-                          Please confirm. Once authorized, your concierge team
+                          Please confirm. Once authorised, your concierge team
                           will begin booking confirmations immediately.
                         </p>
                         <div className="mt-3 flex gap-2">
@@ -973,7 +1097,7 @@ function PortalAppInner({
                             disabled={pending}
                             className="rounded-full bg-foreground px-6 py-2 text-sm font-semibold text-background hover:bg-brand disabled:opacity-50"
                           >
-                            {pending ? "Sealing…" : "Yes, authorize"}
+                            {pending ? "Sealing…" : "Yes, authorise"}
                           </button>
                           <button
                             onClick={() => setApproving(false)}

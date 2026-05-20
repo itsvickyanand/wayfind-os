@@ -12,12 +12,21 @@ export const SETTING_KEYS = {
   twilioFrom: "twilio_from", // e.g. whatsapp:+14155238886
   watiBaseUrl: "wati_base_url", // e.g. https://live-server-12345.wati.io
   watiToken: "wati_token",
+  // DocuSign (e-signature) — JWT grant flow
+  docusignIntegrationKey: "docusign_integration_key", // a.k.a. client id
+  docusignUserId: "docusign_user_id",                 // impersonation user GUID
+  docusignAccountId: "docusign_account_id",           // API account GUID
+  docusignBaseUri: "docusign_base_uri",               // e.g. https://demo.docusign.net
+  docusignOauthHost: "docusign_oauth_host",           // account-d.docusign.net (demo) / account.docusign.net (prod)
+  docusignPrivateKey: "docusign_private_key",         // PEM-encoded RSA private key
+  docusignReturnUrl: "docusign_return_url",           // override return URL after signing (else PUBLIC_URL)
 } as const;
 
 export const DEFAULTS: Record<string, string> = {
   [SETTING_KEYS.anthropicModel]: "claude-opus-4-6",
   [SETTING_KEYS.invoicePrefix]: "RLH/2026-27",
   [SETTING_KEYS.whatsappProvider]: "none",
+  [SETTING_KEYS.docusignOauthHost]: "account-d.docusign.net",
 };
 
 export async function getSetting(key: string): Promise<string | null> {
