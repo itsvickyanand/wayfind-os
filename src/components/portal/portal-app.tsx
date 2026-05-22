@@ -24,6 +24,7 @@ import { PillarNav, type Pillar } from "@/components/portal/v2/pillar-nav";
 import { TripOverview } from "@/components/portal/v2/trip-overview";
 import { FloatingConcierge } from "@/components/portal/v2/floating-concierge";
 import { StaysPillar } from "@/components/portal/v2/pillars/stays-pillar";
+import { JourneySlider } from "@/components/portal/v2/journey-slider";
 import { ExperiencesPillar } from "@/components/portal/v2/pillars/experiences-pillar";
 import { PracticalPillar } from "@/components/portal/v2/pillars/practical-pillar";
 import { CinematicGallery, ThumbnailStrip } from "@/components/portal/gallery";
@@ -835,49 +836,20 @@ function PortalAppInner({
               </div>
             </section>
 
-            {/* STAY SPREADS — group consecutive same-hotel days as one stay.
-                The pillar nav routes "Stays" to the consolidated cards at
-                #stays-pillar; this in-Journey section is the storytelling
-                view (day-by-day within each stay). */}
-            <section className="space-y-12">
-              <Eyebrow>Your journey, day by day</Eyebrow>
-              {(() => {
-                const stays: {
-                  hotel: Hotel | null;
-                  days: Day[];
-                  destinationName: string;
-                  destinationId: string | null;
-                }[] = [];
-                for (const d of itinerary.days) {
-                  const last = stays[stays.length - 1];
-                  const sameHotel =
-                    last && (last.hotel?.id ?? null) === (d.hotelId ?? null);
-                  if (sameHotel) {
-                    last.days.push(d);
-                  } else {
-                    stays.push({
-                      hotel: d.hotelId ? hotelMap.get(d.hotelId) ?? null : null,
-                      days: [d],
-                      destinationName: d.destinationName,
-                      destinationId: d.destinationId,
-                    });
-                  }
-                }
-                return stays.map((s, i) => (
-                  <Reveal key={i} y={32}>
-                    <StaySpread
-                      index={i + 1}
-                      stay={s}
-                      actMap={actMap}
-                      destinationCovers={destinationCovers}
-                      forecastByDay={forecastByDay}
-                      token={token}
-                      refineSuggestion={refineSuggestion}
-                    />
-                  </Reveal>
-                ));
-              })()}
-            </section>
+            {/* DAY-BY-DAY SLIDER — replaces the old vertical stay-spread
+                layout. The pillar nav routes "Stays" to the consolidated
+                cards at #stays-pillar; this is the storytelling view, one
+                card per day with smooth scroll, nav buttons, progress bar
+                and dot indicators. */}
+            <JourneySlider
+              token={token}
+              days={itinerary.days}
+              hotelMap={hotelMap}
+              actMap={actMap}
+              destinationCovers={destinationCovers}
+              forecastByDay={forecastByDay}
+              refineSuggestion={refineSuggestion}
+            />
 
             {/* R2 — relocated to pillar components below:
                   • Getting there  → PracticalPillar
