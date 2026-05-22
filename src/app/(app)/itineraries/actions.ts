@@ -21,7 +21,7 @@ async function destType(destinationIds: string[]) {
     | "international";
 }
 
-async function repriceItinerary(itineraryId: string) {
+export async function repriceItinerary(itineraryId: string) {
   const it = await prisma.itinerary.findUnique({
     where: { id: itineraryId },
     include: { days: true, lead: true },
@@ -260,6 +260,11 @@ export async function generateAiItinerary(formData: FormData) {
           pacingTag: d.pacingTag,
           restaurantSuggestions: d.restaurantSuggestions,
           externalSuggestions: d.externalSuggestions,
+          // Flight ↔ day sync fields (set only on arrival / departure days)
+          arrivalLocalTime: d.arrivalLocalTime,
+          arrivalAirport: d.arrivalAirport,
+          departureLocalTime: d.departureLocalTime,
+          departureAirport: d.departureAirport,
         }),
         notes: d.notes,
         services: {

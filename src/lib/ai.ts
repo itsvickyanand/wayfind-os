@@ -76,6 +76,13 @@ export type GeneratedDay = {
   noteCallout?: string;       // single "Note: ..." line shown as a callout
   estTravelHrs?: number;      // aggregate transit/travel hours for the day
   services: ServiceLine[];    // the operational manifest of the day
+  // Flight-sync fields — set ONLY on arrival/departure days. The validator
+  // cross-checks these against flightSuggestions so day-1 narrative and
+  // inbound flight arrival can't drift apart.
+  arrivalLocalTime?: string;  // HH:MM, local at destination airport
+  arrivalAirport?: string;    // IATA (DPS, IXZ, …)
+  departureLocalTime?: string;
+  departureAirport?: string;
 };
 
 export type SignatureMoment = {
@@ -111,10 +118,20 @@ export type GeneratedItinerary = {
 
 // ────── Master catalog ────────────────────────────────────────────────────────
 
-async function masterCatalog() {
+async function masterCatalog(opts?: { destinationIds?: string[] }) {
+  // When destinationIds is provided (post pre-filter), restrict hotels +
+  // activities + seasons to those destinations. Cuts input tokens 50-80%
+  // for single/dual-destination briefs and avoids forcing Claude to
+  // ignore irrelevant inventory.
+  const destFilter = opts?.destinationIds?.length
+    ? { destinationId: { in: opts.destinationIds } }
+    : {};
   const [destinations, hotels, activities, mealPlans, seasons] =
     await Promise.all([
       prisma.destination.findMany({
+        // Always send the full destination list — it's tiny and the model
+        // needs it to acknowledge / redirect if the brief asks for somewhere
+        // outside the relevant slice.
         where: { deletedAt: null },
         select: {
           id: true,
@@ -125,7 +142,7 @@ async function masterCatalog() {
         },
       }),
       prisma.hotel.findMany({
-        where: { deletedAt: null, status: "active" },
+        where: { deletedAt: null, status: "active", ...destFilter },
         select: {
           id: true,
           name: true,
@@ -137,7 +154,7 @@ async function masterCatalog() {
         },
       }),
       prisma.activity.findMany({
-        where: { deletedAt: null, status: "active" },
+        where: { deletedAt: null, status: "active", ...destFilter },
         select: {
           id: true,
           name: true,
@@ -159,7 +176,7 @@ async function masterCatalog() {
         select: { type: true, perPersonCost: true },
       }),
       prisma.travelSeason.findMany({
-        where: { deletedAt: null },
+        where: { deletedAt: null, ...destFilter },
         select: {
           destinationId: true,
           name: true,
@@ -171,6 +188,88 @@ async function masterCatalog() {
       }),
     ]);
   return { destinations, hotels, activities, mealPlans, seasons };
+}
+
+/**
+ * Cheap pre-pass: hand Claude Haiku 4.5 the brief and the (tiny) list of
+ * destination names + ids; it returns the subset relevant to the brief.
+ *
+ * Why Haiku: this is a classification task on ≤50 rows — Haiku is ~2-3x
+ * faster than Sonnet here and ~12x cheaper. It runs in 1-2 seconds and
+ * saves us 5-10 seconds + 60% input cost on the main generation call.
+ *
+ * Fallback: if the pre-call fails for any reason (rate limit, parse error),
+ * we return undefined and the main call sees the full catalogue — same as
+ * today. So this never breaks the happy path.
+ */
+async function preFilterDestinations(
+  apiKey: string,
+  brief: string,
+  destinations: { id: string; name: string; country: string }[],
+): Promise<string[] | undefined> {
+  if (destinations.length <= 3) return undefined; // not worth filtering
+  try {
+    const client = new Anthropic({
+      apiKey,
+      timeout: 20_000,
+      maxRetries: 0,
+    });
+    const list = destinations
+      .map((d) => `- ${d.id} :: ${d.name} (${d.country})`)
+      .join("\n");
+    const res = await client.messages.create({
+      model: "claude-haiku-4-5-20251001",
+      max_tokens: 256,
+      system:
+        "You are a routing classifier. Given a travel brief and a list of " +
+        "available destinations, return ONLY the destination IDs that the " +
+        "brief actually requests or implies. Be inclusive on synonyms " +
+        '("tropical island honeymoon" → Bali + Andaman). Be strict on ' +
+        "scope: do not include unrelated destinations.",
+      tools: [
+        {
+          name: "pick_destinations",
+          description: "Return the relevant destination IDs.",
+          input_schema: {
+            type: "object",
+            properties: {
+              destinationIds: {
+                type: "array",
+                items: { type: "string" },
+                description:
+                  "Subset of provided destination IDs that match the brief. Empty array if none match.",
+              },
+            },
+            required: ["destinationIds"],
+          },
+        },
+      ],
+      tool_choice: { type: "tool", name: "pick_destinations" },
+      messages: [
+        {
+          role: "user",
+          content: `Brief:\n${brief}\n\nAvailable destinations:\n${list}\n\nReturn the IDs that the brief actually requests or strongly implies.`,
+        },
+      ],
+    });
+    const tu = res.content.find((c) => c.type === "tool_use");
+    if (!tu || tu.type !== "tool_use") return undefined;
+    const ids = (tu.input as { destinationIds?: unknown })?.destinationIds;
+    if (!Array.isArray(ids)) return undefined;
+    const cleaned = ids.filter((x): x is string => typeof x === "string");
+    if (cleaned.length === 0) return undefined; // model said "none" → fall back to full catalogue
+    const validIds = new Set(destinations.map((d) => d.id));
+    const matched = cleaned.filter((id) => validIds.has(id));
+    if (matched.length === 0) return undefined; // model hallucinated → fall back
+    console.log(
+      `[ai:prefilter] brief routed to ${matched.length}/${destinations.length} destinations`,
+    );
+    return matched;
+  } catch (e) {
+    // Never let a pre-filter failure block the main call.
+    console.warn("[ai:prefilter] failed, falling back to full catalogue:", e);
+    return undefined;
+  }
 }
 
 // ────── Domain knowledge baked into the prompt ────────────────────────────────
@@ -310,6 +409,26 @@ const ITINERARY_TOOL: Anthropic.Tool = {
               type: "string",
               description:
                 "One of: arrival | immersion | hero | recovery | departure | transit. Used by the validator to enforce trip pacing.",
+            },
+            arrivalLocalTime: {
+              type: "string",
+              description:
+                "ONLY on the arrival day (pacingTag = arrival). Local HH:MM at which the inbound flight lands at the destination airport. MUST match flightSuggestions[].arrive for the inbound leg.",
+            },
+            arrivalAirport: {
+              type: "string",
+              description:
+                "ONLY on the arrival day. IATA code of the arrival airport (e.g. DPS for Bali, IXZ for Port Blair).",
+            },
+            departureLocalTime: {
+              type: "string",
+              description:
+                "ONLY on the departure day (pacingTag = departure). Local HH:MM at which the outbound flight departs the destination airport. MUST match flightSuggestions[].depart for the outbound leg.",
+            },
+            departureAirport: {
+              type: "string",
+              description:
+                "ONLY on the departure day. IATA code of the departure airport.",
             },
             restaurantSuggestions: {
               type: "array",
@@ -549,6 +668,20 @@ G. TIMING & OPERATIONAL REALISM
    • Morning ≈ 07:00–12:00 · Afternoon ≈ 12:30–17:00 · Evening ≈ 17:30–22:00.
 - No contradictions: do not put a 3-hour activity at 16:00 if dinner is at 19:00 and the venue is 45 minutes away.
 - Account for hotel check-in (14:00) and check-out (12:00). Arrival day starts at the airport, not at 09:00.
+
+══════════════════════════════════════════════════════════════════════════════
+G2. FLIGHT ↔ DAY-1 / DAY-N TIMING SYNC  (NEW — non-negotiable)
+══════════════════════════════════════════════════════════════════════════════
+The day-by-day narrative MUST be internally consistent with \`flightSuggestions\`. This is the single most common AI failure on this product.
+
+Process to follow when planning Day 1 and the final day:
+1. First, decide the inbound + outbound flight legs you will recommend. Pick realistic times. Record them in \`flightSuggestions\`.
+2. Then set \`days[0].arrivalLocalTime\` = the LOCAL arrival time at the destination airport (e.g. "17:45" if your flight lands at 17:45 Bali time). \`days[0].arrivalAirport\` = the IATA code (DPS, IXZ).
+3. Then write Day 1's \`morning\` / \`afternoon\` / \`evening\` so the FIRST clock time mentioned is ≥ \`arrivalLocalTime\` + 60 minutes (immigration + transfer). If the flight lands at 17:45, Day 1 cannot mention "13:00 — beach club arrival". It must begin at ~19:00–20:00 with hotel check-in + dinner only.
+4. Same rule for the FINAL day, in reverse: \`days[last].departureLocalTime\` = LOCAL departure time. The narrative must END by \`departureLocalTime\` − 180 minutes (hotel-to-airport + airport-arrival buffer). \`days[last].departureAirport\` = IATA.
+5. If your flight is a red-eye landing 06:00, Day 1 starts with "06:30 — arrival meet-and-greet" and includes a "rest at the hotel before lunch" beat — never a 07:00 activity.
+
+Hard rule: the clock times woven into the Day 1 \`morning\`/\`afternoon\`/\`evening\` text must be CHRONOLOGICALLY POSSIBLE given the flight arrival, accounting for transfer time. Violating this — e.g. flight lands 17:45 but day says "10:00 temple visit" — is a critical error. Re-read your Day 1 against the inbound flight before emitting.
 - Mount Batur sunrise treks start at 02:00; surf lessons follow tide tables; temple visits respect sunset hour for Kecak.
 - Mid-day heat rule (10:30–15:00 in Bali peak summer / Andaman year-round): no exposed outdoor activity. Use this window for spa, in-villa lunch, siesta.
 - Transit reality: use the adjacency table provided. Ubud↔Uluwatu is 105 min one-way — do not casually round-trip in a day. Port Blair↔Havelock is 150 min including ferry — schedule whole-day blocks around it.
@@ -723,6 +856,11 @@ export async function generateItinerary(opts: {
   travellers?: TravellerContext[];
   departureDate?: Date | null;
   feedback?: string; // when retrying after validator failure
+  // Optional AbortSignal: when the caller aborts (e.g. the browser closes
+  // the SSE connection), the Anthropic SDK cancels its in-flight fetch
+  // instead of streaming to completion. Critical for saving rate-limit
+  // budget when a curator refreshes the new-itinerary page.
+  signal?: AbortSignal;
 }): Promise<GeneratedItinerary> {
   const apiKey = await getAnthropicKey();
   if (!apiKey) throw new AINotConfiguredError();
@@ -733,11 +871,26 @@ export async function generateItinerary(opts: {
   // to claude-opus-4-6 / claude-opus-4-7 if they want top-tier quality.
   const model =
     (await getSetting(SETTING_KEYS.anthropicModel)) || "claude-sonnet-4-6";
-  const catalog = await masterCatalog();
-  // 90-second hard timeout per call. Without this the SDK has no upper
-  // bound and a flaky network connection can wedge a whole serverless
-  // invocation until Vercel's 300s function ceiling fires.
-  const client = new Anthropic({ apiKey, timeout: 90_000, maxRetries: 0 });
+
+  // Pre-filter step: ask Haiku which destinations the brief actually wants,
+  // then load only those slices of the catalogue. For a Bali-only brief
+  // this trims ~60% of input tokens. Failure falls back to full catalogue.
+  const allDestinations = await prisma.destination.findMany({
+    where: { deletedAt: null },
+    select: { id: true, name: true, country: true },
+  });
+  const relevantDestIds = await preFilterDestinations(
+    apiKey,
+    opts.brief,
+    allDestinations,
+  );
+  const catalog = await masterCatalog({ destinationIds: relevantDestIds });
+  // 10-minute upper bound. Sonnet 4.6 with max_tokens=16384 measured ~250s
+  // on tool-use; Opus runs longer. Vercel's 300s function ceiling is the
+  // real outer limit (raised on vercel.json + page maxDuration to match);
+  // this SDK timeout is just a safety net so a stuck connection eventually
+  // releases. maxRetries=0 keeps us from compounding latency on errors.
+  const client = new Anthropic({ apiKey, timeout: 600_000, maxRetries: 0 });
 
   const seasonCtx = seasonContextFor(opts.departureDate ?? null, catalog.seasons);
 
@@ -774,31 +927,39 @@ export async function generateItinerary(opts: {
     .filter(Boolean)
     .join("\n");
 
-  const res = await client.messages.create({
-    model,
-    // Rich v2 schema (per-day prose + restaurants + externals + meals +
-    // storyline + top-level signatureMoments + flights + checklist +
-    // alternates) needs ~12-14k output tokens for a 6-day trip. 16k gives
-    // headroom for 8-9 day trips. Anything less and Anthropic truncates
-    // mid-`days` array, leaving the itinerary with title/narrative but
-    // no day plan — see commit log for the empty-days bug this fixes.
-    max_tokens: 16384,
-    system: [
-      {
-        type: "text",
-        text: SYSTEM_PROMPT,
-        cache_control: { type: "ephemeral" },
-      },
-      {
-        type: "text",
-        text: catalogueBlock,
-        cache_control: { type: "ephemeral" },
-      },
-    ],
-    tools: [ITINERARY_TOOL],
-    tool_choice: { type: "tool", name: "emit_itinerary" },
-    messages: [{ role: "user", content: userText }],
-  });
+  // Streaming keeps the HTTP connection alive while Claude generates,
+  // which is far more reliable than a single long POST that an
+  // intermediate proxy might drop. Total wall time is the same; the
+  // robustness wins on slow generations (Opus, 8+ day itineraries).
+  const stream = client.messages.stream(
+    {
+      model,
+      // Rich v2 schema (per-day prose + restaurants + externals + meals +
+      // storyline + top-level signatureMoments + flights + checklist +
+      // alternates) needs ~12-14k output tokens for a 6-day trip. 16k gives
+      // headroom for 8-9 day trips. Anything less and Anthropic truncates
+      // mid-`days` array, leaving the itinerary with title/narrative but
+      // no day plan — see commit log for the empty-days bug this fixes.
+      max_tokens: 16384,
+      system: [
+        {
+          type: "text",
+          text: SYSTEM_PROMPT,
+          cache_control: { type: "ephemeral" },
+        },
+        {
+          type: "text",
+          text: catalogueBlock,
+          cache_control: { type: "ephemeral" },
+        },
+      ],
+      tools: [ITINERARY_TOOL],
+      tool_choice: { type: "tool", name: "emit_itinerary" },
+      messages: [{ role: "user", content: userText }],
+    },
+    { signal: opts.signal },
+  );
+  const res = await stream.finalMessage();
 
   const toolUse = res.content.find((c) => c.type === "tool_use");
   if (!toolUse || toolUse.type !== "tool_use") {
@@ -849,6 +1010,10 @@ function normalize(raw: Partial<GeneratedItinerary>): GeneratedItinerary {
       noteCallout: d.noteCallout,
       estTravelHrs: d.estTravelHrs,
       services: d.services ?? [],
+      arrivalLocalTime: d.arrivalLocalTime,
+      arrivalAirport: d.arrivalAirport,
+      departureLocalTime: d.departureLocalTime,
+      departureAirport: d.departureAirport,
     })),
     inclusions: raw.inclusions ?? [],
     exclusions: raw.exclusions ?? [],

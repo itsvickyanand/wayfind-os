@@ -15,6 +15,10 @@ import {
   MapPin,
 } from "lucide-react";
 import { cover } from "@/lib/cover";
+import type { DailyForecast } from "@/lib/weather";
+import { WeatherStrip } from "@/components/weather-strip";
+import type { RefineResult, RefineSection } from "@/lib/ai-refine";
+import { AiSuggestButton } from "@/components/portal/ai-suggest";
 import { CinematicGallery, ThumbnailStrip } from "@/components/portal/gallery";
 import { Reveal, ParallaxImage, CountUp } from "@/components/portal/motion";
 
@@ -133,6 +137,21 @@ type Props = {
   }[];
   messages: { id: string; sender: string; body: string; at: string }[];
   approved: boolean;
+  // URL of the counter-signed DocuSign PDF, if signing has completed. Used
+  // to surface a "Download signed agreement" CTA on the SealedBanner.
+  signedPdfUrl?: string | null;
+  // Open-Meteo daily forecast keyed by dayNumber. Falsy entries indicate
+  // either no departure date set, dates beyond the 16-day API horizon, or
+  // missing destination coordinates — the UI renders without a weather card.
+  forecastByDay?: Record<number, DailyForecast | undefined>;
+  // Server action wired up when AI is configured. When undefined, the
+  // AI Suggest buttons are simply not rendered (graceful degrade).
+  refineSuggestion?: (
+    token: string,
+    section: RefineSection,
+    userInstruction: string,
+    dayNumber?: number,
+  ) => Promise<RefineResult>;
   consultant?: Consultant;
   submitChanges?: (
     token: string,
@@ -214,6 +233,9 @@ function PortalAppInner({
   documents,
   messages,
   approved,
+  signedPdfUrl,
+  forecastByDay,
+  refineSuggestion,
   consultant,
   submitChanges,
   approve,
@@ -641,7 +663,11 @@ function PortalAppInner({
         )}
 
         {approved && (
-          <SealedBanner clientName={lead.name} consultant={consultant} />
+          <SealedBanner
+            clientName={lead.name}
+            consultant={consultant}
+            signedPdfUrl={signedPdfUrl}
+          />
         )}
 
         {booking && submitNps && booking.npsRating === null && (
@@ -778,6 +804,9 @@ function PortalAppInner({
                       stay={s}
                       actMap={actMap}
                       destinationCovers={destinationCovers}
+                      forecastByDay={forecastByDay}
+                      token={token}
+                      refineSuggestion={refineSuggestion}
                     />
                   </Reveal>
                 ));
@@ -787,12 +816,24 @@ function PortalAppInner({
             {/* GETTING THERE — flight suggestions (non-master) */}
             {itinerary.flightSuggestions && itinerary.flightSuggestions.length > 0 && (
               <section className="mt-16">
-                <Eyebrow>Getting there</Eyebrow>
-                <p className="mt-2 max-w-2xl text-sm text-muted">
-                  Suggested flights our curator recommends for this journey. We
-                  will book these for you on confirmation, or you can hold them
-                  privately.
-                </p>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <Eyebrow>Getting there</Eyebrow>
+                    <p className="mt-2 max-w-2xl text-sm text-muted">
+                      Suggested flights our curator recommends for this
+                      journey. We will book these for you on confirmation, or
+                      you can hold them privately.
+                    </p>
+                  </div>
+                  {refineSuggestion && (
+                    <AiSuggestButton
+                      token={token}
+                      section="flights"
+                      action={refineSuggestion}
+                      label="Refine flights with AI"
+                    />
+                  )}
+                </div>
                 <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
                   {itinerary.flightSuggestions.map((f, i) => (
                     <Reveal key={i} y={20}>
@@ -1257,6 +1298,9 @@ function StaySpread({
   stay,
   actMap,
   destinationCovers,
+  forecastByDay,
+  token,
+  refineSuggestion,
 }: {
   index: number;
   stay: {
@@ -1267,6 +1311,9 @@ function StaySpread({
   };
   actMap: Map<string, Activity>;
   destinationCovers: Record<string, { name: string; coverUrl: string | null }>;
+  forecastByDay?: Record<number, DailyForecast | undefined>;
+  token: string;
+  refineSuggestion?: Props["refineSuggestion"];
 }) {
   const hotelImages = parseImages(stay.hotel?.imageUrls);
   const destCover = destinationCovers[stay.destinationId ?? ""]?.coverUrl;
@@ -1364,6 +1411,11 @@ function StaySpread({
                     {d.dayTitle}
                   </div>
                 )}
+                {forecastByDay?.[d.dayNumber] && (
+                  <div className="mt-3">
+                    <WeatherStrip forecast={forecastByDay[d.dayNumber]!} />
+                  </div>
+                )}
                 <ul className="mt-3 space-y-3 text-sm leading-relaxed text-foreground">
                   {d.morning && (
                     <SlotLine
@@ -1399,8 +1451,19 @@ function StaySpread({
                 )}
                 {d.restaurantSuggestions && d.restaurantSuggestions.length > 0 && (
                   <div className="mt-4 rounded-xl border border-dashed border-line bg-background/40 p-3">
-                    <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
-                      Curator&rsquo;s table — restaurants we recommend
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
+                        Curator&rsquo;s table — restaurants we recommend
+                      </div>
+                      {refineSuggestion && (
+                        <AiSuggestButton
+                          token={token}
+                          section="restaurants"
+                          dayNumber={d.dayNumber}
+                          action={refineSuggestion}
+                          label="Refine with AI"
+                        />
+                      )}
                     </div>
                     <ul className="space-y-2">
                       {d.restaurantSuggestions.map((r, i) => (
@@ -1424,8 +1487,19 @@ function StaySpread({
                 )}
                 {d.externalSuggestions && d.externalSuggestions.length > 0 && (
                   <div className="mt-3 rounded-xl border border-dashed border-line bg-background/40 p-3">
-                    <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
-                      Bespoke add-ons — happy to arrange on request
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted">
+                        Bespoke add-ons — happy to arrange on request
+                      </div>
+                      {refineSuggestion && (
+                        <AiSuggestButton
+                          token={token}
+                          section="externals"
+                          dayNumber={d.dayNumber}
+                          action={refineSuggestion}
+                          label="Refine with AI"
+                        />
+                      )}
                     </div>
                     <ul className="space-y-1.5">
                       {d.externalSuggestions.map((e, i) => (
@@ -1459,12 +1533,14 @@ function DaySpread({
   hotel,
   activities,
   cover: coverInfo,
+  forecast,
 }: {
   index: number;
   day: Day;
   hotel: Hotel | null;
   activities: Activity[];
   cover?: { name: string; coverUrl: string | null };
+  forecast?: DailyForecast | undefined;
 }) {
   const hotelImages = parseImages(hotel?.imageUrls);
   const heroImages =
@@ -1503,6 +1579,12 @@ function DaySpread({
           </div>
         </div>
       </div>
+
+      {forecast && (
+        <div className="border-b border-line bg-background/50 px-7 py-4">
+          <WeatherStrip forecast={forecast} />
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-0 lg:grid-cols-[1.05fr_1fr]">
         {/* Stay + Activities column */}
@@ -1635,9 +1717,11 @@ function SlotLine({
 function SealedBanner({
   clientName,
   consultant,
+  signedPdfUrl,
 }: {
   clientName: string;
   consultant: Consultant;
+  signedPdfUrl?: string | null;
 }) {
   return (
     <div className="mb-12 overflow-hidden rounded-2xl border border-line bg-surface">
@@ -1653,6 +1737,24 @@ function SealedBanner({
           handle every confirmation, voucher and last detail from here.
           You&apos;ll receive nothing but updates.
         </p>
+        {signedPdfUrl && (
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <a
+              href={signedPdfUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-full bg-background px-5 py-2 text-sm font-medium text-foreground hover:bg-background/90"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path d="M8 1.5v9m0 0L4.5 7m3.5 3.5L11.5 7M2 13.5h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              Download signed agreement
+            </a>
+            <span className="text-xs text-background/55">
+              Your counter-signed PDF, straight from DocuSign.
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );

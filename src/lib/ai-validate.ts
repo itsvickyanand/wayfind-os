@@ -295,6 +295,119 @@ export async function validateItinerary(
     });
   }
 
+  // ── G2: flight ↔ day-narrative timing sync ──
+  // Common failure: Claude writes Day 1 starting at "10:00 temple visit" but
+  // the recommended inbound flight lands at 17:45. We catch four classes of
+  // mismatch — every one of them is curator-visible on the staff page.
+  const TIME_RE = /\b([01]?\d|2[0-3]):([0-5]\d)\b/g;
+  const toMinutes = (hhmm: string) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+    if (!m) return null;
+    return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+  };
+  // Collect every HH:MM mention in the text. Returns an array (caller
+  // can filter out flight-reference times before computing earliest/latest).
+  const allTimes = (text: string): number[] => {
+    const out: number[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = TIME_RE.exec(text)) !== null) {
+      out.push(parseInt(m[1], 10) * 60 + parseInt(m[2], 10));
+    }
+    return out;
+  };
+  // True if `t` is within ±15 minutes of any flight time on this day.
+  // We use this to exclude flight-reference mentions (e.g. "21:30 — board
+  // Vistara UK-1141") from the activity-vs-flight buffer check.
+  const isFlightReference = (
+    t: number,
+    flightMinutes: (number | null)[],
+  ) => flightMinutes.some((f) => f !== null && Math.abs(t - f) <= 15);
+
+  const dayOne = gen.days.find((d) => d.dayNumber === 1) ?? gen.days[0];
+  const dayLast = gen.days[gen.days.length - 1];
+
+  // Arrival sync
+  if (dayOne?.arrivalLocalTime) {
+    const arr = toMinutes(dayOne.arrivalLocalTime);
+    const dayText =
+      `${dayOne.morning ?? ""}\n${dayOne.afternoon ?? ""}\n${dayOne.evening ?? ""}`;
+    // Filter out narrative times that are themselves flight references
+    // (i.e. within ±15 min of arrival — these are the "you land at HH:MM"
+    // / "meet-and-greet at HH:MM" lines, not pre-arrival activities).
+    const flightWindow = [arr];
+    const candidates = allTimes(dayText).filter(
+      (t) => !isFlightReference(t, flightWindow),
+    );
+    const earliestActivity =
+      candidates.length > 0 ? Math.min(...candidates) : null;
+    if (
+      arr !== null &&
+      earliestActivity !== null &&
+      earliestActivity + 60 < arr
+    ) {
+      issues.push({
+        level: "error",
+        code: "flight_day1_mismatch",
+        dayNumber: dayOne.dayNumber,
+        message: `Day 1 narrative mentions ${String(Math.floor(earliestActivity / 60)).padStart(2, "0")}:${String(earliestActivity % 60).padStart(2, "0")} but the inbound flight lands at ${dayOne.arrivalLocalTime}. Day 1 should begin no earlier than ~1h after arrival.`,
+      });
+    }
+    // Cross-check against flightSuggestions if present
+    const inbound = gen.flightSuggestions?.find(
+      (f) => f.arrive && toMinutes(f.arrive) === arr,
+    );
+    if (!inbound && gen.flightSuggestions?.length) {
+      issues.push({
+        level: "warning",
+        code: "flight_day1_no_match",
+        dayNumber: dayOne.dayNumber,
+        message: `Day 1 arrivalLocalTime=${dayOne.arrivalLocalTime} doesn't match any flightSuggestions[].arrive. Add the matching inbound leg or correct the day-1 timing.`,
+      });
+    }
+  } else if (gen.flightSuggestions?.length) {
+    issues.push({
+      level: "warning",
+      code: "flight_day1_missing",
+      dayNumber: dayOne?.dayNumber,
+      message: `Day 1 has no arrivalLocalTime set despite flightSuggestions existing. Curator will not be able to verify the timing chain.`,
+    });
+  }
+
+  // Departure sync
+  if (dayLast?.departureLocalTime) {
+    const dep = toMinutes(dayLast.departureLocalTime);
+    const dayText =
+      `${dayLast.morning ?? ""}\n${dayLast.afternoon ?? ""}\n${dayLast.evening ?? ""}`;
+    // The narrative on departure day legitimately includes the flight
+    // boarding moment itself (e.g. "21:30 — board Vistara to Mumbai") AND
+    // the airport-arrival window (~ dep - 3h). Both are NOT activities and
+    // should be excluded from the buffer check. We exempt any narrative
+    // time within 15 min of the departure (the flight reference itself)
+    // and any time within the dep-180 → dep window (the airport arrival
+    // and check-in beats, which are correct by definition).
+    const flightWindow = [dep];
+    const candidates = allTimes(dayText).filter((t) => {
+      if (isFlightReference(t, flightWindow)) return false;
+      // Inside the hotel→airport buffer window is intentional, not a violation.
+      if (dep !== null && t >= dep - 180 && t < dep) return false;
+      return true;
+    });
+    const latestActivity =
+      candidates.length > 0 ? Math.max(...candidates) : null;
+    if (
+      dep !== null &&
+      latestActivity !== null &&
+      latestActivity + 180 > dep
+    ) {
+      issues.push({
+        level: "error",
+        code: "flight_dayN_mismatch",
+        dayNumber: dayLast.dayNumber,
+        message: `Final day narrative mentions ${String(Math.floor(latestActivity / 60)).padStart(2, "0")}:${String(latestActivity % 60).padStart(2, "0")} but the outbound flight departs at ${dayLast.departureLocalTime}. Narrative must end ≥3h before departure (hotel→airport buffer).`,
+      });
+    }
+  }
+
   const passed = !issues.some((i) => i.level === "error");
   return { passed, issues };
 }

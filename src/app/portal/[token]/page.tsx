@@ -11,6 +11,7 @@ import {
   sendPortalMessage,
   uploadPortalDocument,
   submitNps,
+  refineSuggestionAction,
 } from "./actions";
 
 // Hard-coded travel notes per Red Letter destination. Updated centrally as
@@ -123,6 +124,18 @@ export default async function PortalPage({
   });
   if (!lead) notFound();
 
+  // Latest completed signing envelope for this lead — drives the
+  // "Download signed agreement" CTA on the post-signing banner.
+  const signedEnvelope = await prisma.signingEnvelope.findFirst({
+    where: {
+      leadId: lead.id,
+      status: "completed",
+      signedPdfUrl: { not: null },
+    },
+    orderBy: { completedAt: "desc" },
+    select: { signedPdfUrl: true },
+  });
+
   const itinerary = lead.itineraries[0] ?? null;
   if (!itinerary) {
     return (
@@ -192,6 +205,45 @@ export default async function PortalPage({
     {};
   for (const d of destinationRows) {
     destinationCovers[d.id] = { name: d.name, coverUrl: d.coverUrl };
+  }
+
+  // Weather forecast per day. We bucket the days by destination so each
+  // destination only gets one Open-Meteo call (Open-Meteo doesn't charge
+  // and has a 5min cache, but minimising calls keeps the page render fast).
+  const { forecastForDates, tripDates } = await import("@/lib/weather");
+  const dayDates = tripDates(itinerary.departureDate, itinerary.days.length);
+  const forecastByDay: Record<
+    number,
+    Awaited<ReturnType<typeof forecastForDates>> extends (infer T)[] | null
+      ? T
+      : never
+  > = {};
+  if (dayDates.length && itinerary.departureDate) {
+    // Group day numbers by destination name (fall back to first scoped dest).
+    const byDest = new Map<string, number[]>();
+    for (let i = 0; i < itinerary.days.length; i++) {
+      const d = itinerary.days[i];
+      const destId = d.destinationId ?? destIds[0] ?? null;
+      const destName = destId
+        ? destinationCovers[destId]?.name
+        : destinationRows[0]?.name;
+      if (!destName) continue;
+      if (!byDest.has(destName)) byDest.set(destName, []);
+      byDest.get(destName)!.push(i); // index into dayDates
+    }
+    await Promise.all(
+      Array.from(byDest.entries()).map(async ([destName, idxs]) => {
+        const datesForDest = idxs.map((i) => dayDates[i]);
+        const fc = await forecastForDates(destName, datesForDest);
+        if (!fc) return;
+        // Open-Meteo returns one row per day in `datesForDest` order; map
+        // back to our day numbers (dayNumber = index + 1).
+        for (let i = 0; i < idxs.length; i++) {
+          const dayNumber = itinerary.days[idxs[i]].dayNumber;
+          if (fc[i]) forecastByDay[dayNumber] = fc[i];
+        }
+      }),
+    );
   }
 
   const isIntl = destType?.type === "international";
@@ -309,6 +361,9 @@ export default async function PortalPage({
       approved={
         itinerary.status === "approved" || lead.bookings.length > 0
       }
+      signedPdfUrl={signedEnvelope?.signedPdfUrl ?? null}
+      forecastByDay={forecastByDay}
+      refineSuggestion={refineSuggestionAction}
       submitChanges={submitChangeRequests}
       approve={approveItinerary}
       authorizeAndSign={requestAuthorizeAndSign}

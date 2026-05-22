@@ -344,3 +344,108 @@ export async function uploadPortalDocument(
   });
   revalidatePath(`/portal/${token}`);
 }
+
+// ─── AI Suggest (Round 3, item 5) ───────────────────────────────────────────
+import {
+  refineSuggestion,
+  type RefineSection,
+  type RefineResult,
+} from "@/lib/ai-refine";
+
+/**
+ * Portal-side "AI Suggest" action. The client clicks a button next to the
+ * flights / restaurants / external sections, optionally types a guiding
+ * instruction, and we ask Claude for alternative picks. Results are
+ * returned to the client component for inline rendering — nothing is
+ * persisted. The curator can choose to fold them in via the staff edit
+ * flow.
+ *
+ * Auth: requires a verified portal cookie. dayNumber is only used to
+ * scope the context for per-day sections (restaurants/externals); for
+ * flights it's ignored.
+ */
+export async function refineSuggestionAction(
+  token: string,
+  section: RefineSection,
+  userInstruction: string,
+  dayNumber?: number,
+): Promise<RefineResult> {
+  const leadId = await authLead(token);
+  const lead = await prisma.lead.findUnique({
+    where: { id: leadId },
+    include: {
+      travellers: true,
+      itineraries: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        include: { days: { orderBy: { dayNumber: "asc" } } },
+      },
+    },
+  });
+  if (!lead) return { ok: false, reason: "Lead not found." };
+  const itinerary = lead.itineraries[0];
+  if (!itinerary) return { ok: false, reason: "No itinerary on this portal." };
+
+  // Build a compact context: lead profile + day digest. Days are
+  // summarised (no images, no service manifests) to keep the prompt
+  // small — Haiku doesn't need the whole structured payload.
+  const itineraryContext = {
+    title: itinerary.title,
+    subtitle: itinerary.subtitle,
+    departureDate: itinerary.departureDate?.toISOString().slice(0, 10) ?? null,
+    flightSuggestions: itinerary.flightSuggestions
+      ? safeJson(itinerary.flightSuggestions)
+      : [],
+    lead: {
+      contactName: lead.contactName,
+      budgetRange: lead.budgetRange,
+      paxAdults: lead.paxAdults,
+      paxChildren: lead.paxChildren,
+      paxInfants: lead.paxInfants,
+      accommodationPref: lead.accommodationPref,
+      specialRequirements: lead.specialRequirements,
+      destinationInterest: lead.destinationInterest,
+    },
+    travellers: lead.travellers.map((t) => ({
+      firstName: t.firstName,
+      type: t.type,
+      dietary: t.dietary,
+      allergies: t.allergies,
+      specialOccasion: t.specialOccasion,
+    })),
+    days: itinerary.days.map((d) => {
+      const items = safeJson<{
+        restaurantSuggestions?: unknown[];
+        externalSuggestions?: unknown[];
+        hotelName?: string;
+        destinationName?: string;
+        pacingTag?: string;
+      }>(d.items) ?? {};
+      return {
+        dayNumber: d.dayNumber,
+        dayTitle: d.dayTitle,
+        destinationName: items.destinationName ?? null,
+        hotelName: items.hotelName ?? null,
+        pacingTag: items.pacingTag ?? null,
+        restaurantSuggestions: items.restaurantSuggestions ?? [],
+        externalSuggestions: items.externalSuggestions ?? [],
+      };
+    }),
+  };
+
+  return refineSuggestion({
+    section,
+    itineraryContext,
+    userInstruction: userInstruction.trim() || undefined,
+    dayNumber,
+  });
+}
+
+function safeJson<T = unknown>(s: string | null | undefined): T | null {
+  if (!s) return null;
+  try {
+    return JSON.parse(s) as T;
+  } catch {
+    return null;
+  }
+}

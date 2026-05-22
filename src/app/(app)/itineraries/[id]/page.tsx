@@ -26,6 +26,7 @@ import QRCode from "qrcode";
 import { portalLink } from "@/lib/url";
 import { buildInviteMessage } from "@/lib/whatsapp";
 import { InviteShare, type InviteSession } from "@/components/invite-share";
+import { WeatherStrip, WeatherEmptyState } from "@/components/weather-strip";
 
 type DayItems = {
   activityIds?: string[];
@@ -155,6 +156,43 @@ export default async function ItineraryDetail({
   const allDests = [...destObjs, ...extraDests];
   const destMap = new Map(allDests.map((d) => [d.id, d]));
 
+  // Weather forecast per day. Open-Meteo gives us 16 days of daily
+  // forecast; if departureDate is unset or out-of-window, we still
+  // render the day cards — they just don't include a weather strip.
+  const { forecastForDates, tripDates } = await import("@/lib/weather");
+  const forecastByDay: Record<
+    number,
+    Awaited<ReturnType<typeof forecastForDates>> extends (infer T)[] | null
+      ? T
+      : never
+  > = {};
+  const dayDates = tripDates(it.departureDate, it.days.length);
+  if (dayDates.length && it.departureDate) {
+    // Group day indices by destination so each destination only gets a
+    // single Open-Meteo call (Open-Meteo doesn't charge, but minimising
+    // calls keeps the page render fast).
+    const byDest = new Map<string, number[]>();
+    for (let i = 0; i < it.days.length; i++) {
+      const d = it.days[i];
+      const destId = d.destinationId ?? destIds[0] ?? null;
+      const destName = destId ? destMap.get(destId)?.name : allDests[0]?.name;
+      if (!destName) continue;
+      if (!byDest.has(destName)) byDest.set(destName, []);
+      byDest.get(destName)!.push(i);
+    }
+    await Promise.all(
+      Array.from(byDest.entries()).map(async ([destName, idxs]) => {
+        const datesForDest = idxs.map((i) => dayDates[i]);
+        const fc = await forecastForDates(destName, datesForDest);
+        if (!fc) return;
+        for (let i = 0; i < idxs.length; i++) {
+          const dayNumber = it.days[idxs[i]].dayNumber;
+          if (fc[i]) forecastByDay[dayNumber] = fc[i];
+        }
+      }),
+    );
+  }
+
   const newVersionAction = newItineraryVersion.bind(null, id);
   const totalDays = it.days.length;
   const otherVersions = await prisma.itinerary.findMany({
@@ -242,6 +280,19 @@ export default async function ItineraryDetail({
       {/* AI v2 — curator's notes (assumptions, clarifying questions, validation) */}
       <CuratorNotes itinerary={it} />
 
+      {/* Weather forecast banner — empty state if no departureDate */}
+      {!it.departureDate ? (
+        <div className="mb-6">
+          <WeatherEmptyState />
+        </div>
+      ) : Object.keys(forecastByDay).length === 0 ? (
+        <div className="mb-6 rounded-2xl border border-dashed border-line bg-background/30 px-5 py-3 text-xs text-muted">
+          <span className="font-medium text-foreground">Weather forecast:</span>{" "}
+          departure date is more than 16 days away, or beyond Open-Meteo&rsquo;s
+          forecast horizon. We&rsquo;ll refresh closer to departure.
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Days timeline */}
         <div className="space-y-4 lg:col-span-2">
@@ -307,6 +358,12 @@ export default async function ItineraryDetail({
                       "Plan the day"
                     )}
                   </h3>
+
+                  {forecastByDay[d.dayNumber] && (
+                    <div className="mt-3">
+                      <WeatherStrip forecast={forecastByDay[d.dayNumber]!} />
+                    </div>
+                  )}
 
                   <form action={saveDay} className="mt-4 space-y-4">
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
