@@ -49,3 +49,4 @@ prisma/dev.db*
 # scratch / logs
 /tmp
 *.log
+.env*.local
