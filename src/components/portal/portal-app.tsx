@@ -19,6 +19,13 @@ import type { DailyForecast } from "@/lib/weather";
 import { WeatherStrip } from "@/components/weather-strip";
 import type { RefineResult, RefineSection } from "@/lib/ai-refine";
 import { AiSuggestButton } from "@/components/portal/ai-suggest";
+import { StickyTripHeader } from "@/components/portal/v2/sticky-trip-header";
+import { PillarNav, type Pillar } from "@/components/portal/v2/pillar-nav";
+import { TripOverview } from "@/components/portal/v2/trip-overview";
+import { FloatingConcierge } from "@/components/portal/v2/floating-concierge";
+import { StaysPillar } from "@/components/portal/v2/pillars/stays-pillar";
+import { ExperiencesPillar } from "@/components/portal/v2/pillars/experiences-pillar";
+import { PracticalPillar } from "@/components/portal/v2/pillars/practical-pillar";
 import { CinematicGallery, ThumbnailStrip } from "@/components/portal/gallery";
 import { Reveal, ParallaxImage, CountUp } from "@/components/portal/motion";
 
@@ -249,17 +256,17 @@ function PortalAppInner({
   destinationNotes = [],
   submitNps,
 }: Props) {
-  const [tab, setTab] = useState<
-    "itinerary" | "refinements" | "brief" | "documents" | "messages"
-  >("itinerary");
-
+  // R1 — tab state removed; sections are anchored and rendered together.
+  // The unused-prefix _ keeps deps-of-effects clear if other code refers
+  // to these values later. briefActive is kept since it still tints copy.
   const daysUntilDeparture = (() => {
     if (!booking?.departureDate) return null;
     const dep = new Date(booking.departureDate);
     return Math.ceil((dep.getTime() - Date.now()) / 86400000);
   })();
-  const briefActive =
+  const _briefActive =
     daysUntilDeparture !== null && daysUntilDeparture <= 14 && daysUntilDeparture >= -2;
+  void _briefActive;
   const [pax, setPax] = useState({
     adults: lead.adults,
     children: lead.children,
@@ -278,7 +285,6 @@ function PortalAppInner({
   const [pending, startTransition] = useTransition();
   const [submitted, setSubmitted] = useState(false);
   const [approving, setApproving] = useState(false);
-  const [conciergeOpen, setConciergeOpen] = useState(false);
   // DocuSign embedded signing state
   const [signing, setSigning] = useState<
     | { stage: "idle" }
@@ -464,8 +470,90 @@ function PortalAppInner({
     ),
   );
 
+  // ────────────────────  REDESIGN R1 — DERIVED STATE  ────────────────────
+  // Mini day strip data for the TripOverview dashboard
+  const overviewDays = itinerary.days.map((d) => {
+    let dateLabel: string | null = null;
+    if (booking?.departureDate) {
+      const dep = new Date(booking?.departureDate);
+      dep.setDate(dep.getDate() + (d.dayNumber - 1));
+      dateLabel = dep.toLocaleDateString("en-GB", {
+        day: "2-digit",
+        month: "short",
+      });
+    }
+    return {
+      dayNumber: d.dayNumber,
+      dayTitle: d.dayTitle,
+      destinationName: d.destinationName ?? null,
+      pacingTag: d.pacingTag ?? null,
+      dateLabel,
+    };
+  });
+  const totalDiningPicks = itinerary.days.reduce(
+    (n, d) => n + (d.restaurantSuggestions?.length ?? 0),
+    0,
+  );
+  const sigCount = itinerary.signatureMoments?.length ?? 0;
+  const stayCount = (() => {
+    let last: string | null | undefined = undefined;
+    let n = 0;
+    for (const d of itinerary.days) {
+      const h = d.hotelId ?? null;
+      if (h && h !== last) {
+        n += 1;
+        last = h;
+      } else if (!h) {
+        last = null;
+      }
+    }
+    return Math.max(1, n);
+  })();
+  // Compact date label for the sticky header ("21 Jun → 27 Jun")
+  const headerDateLabel = (() => {
+    if (!booking?.departureDate) {
+      return `${itinerary.days.length} day${itinerary.days.length === 1 ? "" : "s"}`;
+    }
+    const dep = new Date(booking?.departureDate);
+    const end = new Date(dep);
+    end.setDate(end.getDate() + Math.max(0, itinerary.days.length - 1));
+    const fmt = (d: Date) =>
+      d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
+    return `${fmt(dep)} → ${fmt(end)} ${end.getFullYear()}`;
+  })();
+  // Status pill state for sticky header
+  const headerStatus: "draft" | "awaiting" | "signed" | "departed" = approved
+    ? daysUntilDeparture !== null && daysUntilDeparture <= 0
+      ? "departed"
+      : "signed"
+    : "awaiting";
+  // Primary CTA shown in sticky header (links to authorise/sign zone or
+  // signed PDF when already done)
+  const headerCta = approved
+    ? signedPdfUrl
+      ? { label: "Download agreement", href: signedPdfUrl }
+      : undefined
+    : { label: "Approve & Sign", href: "#approve" };
+  // Pillar definitions for the sticky nav
+  const pillars: Pillar[] = [
+    { id: "journey", label: "Journey", icon: "🌅" },
+    { id: "stays-pillar", label: "Stays", icon: "🏡" },
+    { id: "experiences-pillar", label: "Experiences", icon: "✨" },
+    { id: "practical", label: "Practical", icon: "🛫" },
+    { id: "documents", label: "Documents", icon: "📄" },
+  ];
+
   return (
     <div className="relative">
+      {/* ────────────────────  STICKY TRIP HEADER (R1)  ──────────────────── */}
+      <StickyTripHeader
+        brand="WayFind"
+        title={itinerary.title || "Your Journey"}
+        dateLabel={headerDateLabel}
+        status={headerStatus}
+        primaryCta={headerCta}
+      />
+
       {/* ────────────────────  CINEMATIC HERO  ──────────────────── */}
       <section className="relative">
         <div className="relative h-[92vh] min-h-[640px] w-full overflow-hidden bg-sidebar text-white">
@@ -642,7 +730,7 @@ function PortalAppInner({
       </section>
 
       {/* ────────────────────  BODY  ──────────────────── */}
-      <div className="mx-auto max-w-6xl px-4 pb-16 pt-10 sm:px-6 lg:px-12">
+      <div className="mx-auto max-w-7xl px-4 pb-16 pt-10 sm:px-6 lg:px-12">
         {/* Your Story — AI-generated editorial intro */}
         {itinerary.narrative && (
           <section className="mb-14 grid grid-cols-1 gap-10 lg:grid-cols-[1fr_auto] lg:items-end">
@@ -650,7 +738,7 @@ function PortalAppInner({
               <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.32em] text-muted">
                 Your Story
               </div>
-              <div className="space-y-4 font-display text-xl leading-relaxed text-foreground sm:text-2xl">
+              <div className="space-y-2 font-display text-sm leading-relaxed text-foreground sm:text-sm">
                 {itinerary.narrative.split(/\n\n+/).map((para, i) => (
                   <p key={i}>{para}</p>
                 ))}
@@ -689,49 +777,24 @@ function PortalAppInner({
           </div>
         )}
 
-        {/* Tabs — magazine section nav */}
-        <div className="sticky top-0 z-30 -mx-4 mb-10 border-b border-line bg-background/85 px-4 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-12 lg:px-12">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-2">
-          {(
-            [
-              ["itinerary", "Your Journey"],
-              ["refinements", "Refinements"],
-              ["brief", "Departure Brief"],
-              ["documents", "Document Vault"],
-              ["messages", "Concierge Chat"],
-            ] as const
-          ).map(([k, label]) => {
-            const isBrief = k === "brief";
-            const highlight = isBrief && briefActive;
-            const active = tab === k;
-            return (
-              <button
-                key={k}
-                onClick={() => setTab(k)}
-                className={`relative py-4 text-[11px] font-medium uppercase tracking-[0.32em] transition-colors duration-300 ${
-                  active
-                    ? "text-foreground"
-                    : highlight
-                      ? "text-brand"
-                      : "text-muted hover:text-foreground"
-                }`}
-              >
-                {label}
-                <span
-                  className={`absolute inset-x-0 bottom-0 h-px origin-left bg-foreground transition-transform duration-500 ease-out ${
-                    active ? "scale-x-100" : "scale-x-0"
-                  }`}
-                />
-                {highlight && !active && (
-                  <span className="absolute -right-2 top-3 inline-flex h-1.5 w-1.5 rounded-full bg-brand" />
-                )}
-              </button>
-            );
-          })}
-          </div>
-        </div>
+        {/* ─────────  R1 — PILLAR NAV (replaces magazine tabs)  ───────── */}
+        <PillarNav pillars={pillars} offsetTop={56} />
 
-        {tab === "itinerary" && (
+        {/* ─────────  R1 — TRIP OVERVIEW DASHBOARD  ───────── */}
+        <TripOverview
+          days={overviewDays}
+          forecastByDay={forecastByDay}
+          counts={{
+            signatureMoments: sigCount,
+            diningPicks: totalDiningPicks,
+            stays: stayCount,
+          }}
+          narrative={itinerary.narrative ?? null}
+        />
+
+        {/* ─────────  PILLAR 1 · JOURNEY  ───────── */}
+        <section id="journey">
+        {true && (
           <>
             {/* INCLUSIONS STRIP */}
             <section className="mb-12">
@@ -772,9 +835,12 @@ function PortalAppInner({
               </div>
             </section>
 
-            {/* STAY SPREADS — group consecutive same-hotel days as one stay */}
-            <section className="space-y-16">
-              <Eyebrow>Your stays</Eyebrow>
+            {/* STAY SPREADS — group consecutive same-hotel days as one stay.
+                The pillar nav routes "Stays" to the consolidated cards at
+                #stays-pillar; this in-Journey section is the storytelling
+                view (day-by-day within each stay). */}
+            <section className="space-y-12">
+              <Eyebrow>Your journey, day by day</Eyebrow>
               {(() => {
                 const stays: {
                   hotel: Hotel | null;
@@ -813,131 +879,13 @@ function PortalAppInner({
               })()}
             </section>
 
-            {/* GETTING THERE — flight suggestions (non-master) */}
-            {itinerary.flightSuggestions && itinerary.flightSuggestions.length > 0 && (
-              <section className="mt-16">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <Eyebrow>Getting there</Eyebrow>
-                    <p className="mt-2 max-w-2xl text-sm text-muted">
-                      Suggested flights our curator recommends for this
-                      journey. We will book these for you on confirmation, or
-                      you can hold them privately.
-                    </p>
-                  </div>
-                  {refineSuggestion && (
-                    <AiSuggestButton
-                      token={token}
-                      section="flights"
-                      action={refineSuggestion}
-                      label="Refine flights with AI"
-                    />
-                  )}
-                </div>
-                <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
-                  {itinerary.flightSuggestions.map((f, i) => (
-                    <Reveal key={i} y={20}>
-                      <div className="rounded-2xl border border-line bg-surface p-5">
-                        <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.24em] text-muted">
-                          <Plane className="h-3 w-3" />
-                          {f.leg}
-                        </div>
-                        <div className="mt-3 font-display text-xl text-foreground">
-                          {f.carrier} {f.flightNumber}
-                        </div>
-                        <div className="mt-2 flex items-baseline gap-3 text-sm">
-                          <span className="font-mono text-foreground">{f.depart}</span>
-                          <span className="text-muted">→</span>
-                          <span className="font-mono text-foreground">{f.arrive}</span>
-                          {f.durationHrs ? (
-                            <span className="text-xs text-muted">
-                              · {f.durationHrs}h
-                            </span>
-                          ) : null}
-                        </div>
-                        {f.note ? (
-                          <div className="mt-3 text-xs italic text-muted">
-                            {f.note}
-                          </div>
-                        ) : null}
-                      </div>
-                    </Reveal>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* SIGNATURE MOMENTS */}
-            {itinerary.signatureMoments && itinerary.signatureMoments.length > 0 && (
-              <section className="mt-16">
-                <Eyebrow>Signature moments</Eyebrow>
-                <p className="mt-2 max-w-2xl text-sm text-muted">
-                  The hand-crafted experiences that define this journey.
-                </p>
-                <div className="mt-5 space-y-4">
-                  {itinerary.signatureMoments.map((m, i) => (
-                    <Reveal key={i} y={20}>
-                      <div className="overflow-hidden rounded-2xl border border-line bg-surface">
-                        <div className="border-l-2 border-brand px-6 py-5">
-                          <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-muted">
-                            {m.stay}
-                          </div>
-                          <div className="mt-2 font-display text-2xl text-foreground">
-                            {m.moment}
-                          </div>
-                          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-                            {m.why}
-                          </p>
-                        </div>
-                      </div>
-                    </Reveal>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* PRE-DEPARTURE CHECKLIST */}
-            {itinerary.preDepartureChecklist &&
-              itinerary.preDepartureChecklist.length > 0 && (
-                <section className="mt-16">
-                  <Eyebrow>Before you fly</Eyebrow>
-                  <div className="mt-5 grid grid-cols-1 gap-2 md:grid-cols-2">
-                    {itinerary.preDepartureChecklist.map((item, i) => (
-                      <div
-                        key={i}
-                        className="flex items-start gap-3 rounded-xl border border-line bg-surface p-4"
-                      >
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
-                        <span className="text-sm text-foreground">{item}</span>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-            {/* ALTERNATES */}
-            {itinerary.alternates && itinerary.alternates.length > 0 && (
-              <section className="mt-16">
-                <Eyebrow>Flexible alternates</Eyebrow>
-                <p className="mt-2 max-w-2xl text-sm text-muted">
-                  Easy swaps if your mood, weather, or schedule changes.
-                </p>
-                <ul className="mt-5 space-y-3">
-                  {itinerary.alternates.map((a, i) => (
-                    <li
-                      key={i}
-                      className="rounded-xl border border-line bg-surface p-4"
-                    >
-                      <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-muted">
-                        Day {a.dayNumber}
-                      </div>
-                      <div className="mt-1 text-sm text-foreground">{a.swap}</div>
-                      <div className="mt-1 text-xs italic text-muted">{a.reason}</div>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
+            {/* R2 — relocated to pillar components below:
+                  • Getting there  → PracticalPillar
+                  • Signature moments / Alternates → ExperiencesPillar
+                  • Before you fly → PracticalPillar
+                Keeping Investment + Authorise & Sign in the Journey pillar
+                because they're trip-decisional and naturally close the
+                story view. */}
 
             {/* INVESTMENT */}
             <section className="mt-16">
@@ -1004,13 +952,13 @@ function PortalAppInner({
 
             {/* AUTHORISE & SIGN — DocuSign-backed signing ceremony */}
             {!approved && (approve || authorizeAndSign) && (
-              <section className="mt-16">
+              <section id="approve" className="mt-16 scroll-mt-32">
                 <div className="overflow-hidden rounded-2xl border border-line bg-surface">
                   <div className="border-b border-line bg-background/60 px-8 py-5">
                     <Eyebrow>Authorise &amp; Sign</Eyebrow>
                   </div>
                   <div className="px-8 py-8">
-                    <p className="max-w-xl font-display text-2xl leading-snug text-foreground">
+                    <p className="max-w-3xl font-display text-2xl leading-snug text-foreground">
                       &ldquo;I authorise the proceedings of this journey, at
                       the quoted investment of {inr(quotationTotal)}, and sign
                       below to confirm.&rdquo;
@@ -1156,69 +1104,124 @@ function PortalAppInner({
           </>
         )}
 
-        {tab === "refinements" && (
-          <RefinementsTab
-            approved={approved}
-            current={current}
-            delta={delta}
-            pax={pax}
-            setPax={setPax}
-            note={note}
-            setNote={setNote}
-            sel={sel}
-            setSel={setSel}
-            days={itinerary.days}
-            masters={masters}
+        </section>
+        {/* ───── /PILLAR 1 · JOURNEY ───── */}
+
+        {/* ─────────  PILLAR 2 · STAYS  ───────── */}
+        <section id="stays-pillar" className="mt-14 scroll-mt-32">
+          <StaysPillar
+            days={itinerary.days.map((d) => ({
+              id: d.id,
+              dayNumber: d.dayNumber,
+              hotelId: d.hotelId,
+              destinationId: d.destinationId,
+              destinationName: d.destinationName,
+            }))}
             hotelMap={hotelMap}
-            dirty={dirty}
-            pending={pending}
-            submitted={submitted}
-            onSubmit={onSubmitChanges}
+            destinationCovers={destinationCovers}
           />
-        )}
+        </section>
 
-        {tab === "brief" && (
-          <BriefTab
-            clientFirstName={lead.name.split(/\s+/)[0]}
-            daysUntilDeparture={daysUntilDeparture}
-            booking={booking ?? null}
-            travellers={travellers}
-            supplierBookings={supplierBookings}
+        {/* ─────────  PILLAR 3 · EXPERIENCES  ───────── */}
+        <section id="experiences-pillar" className="mt-14 scroll-mt-32">
+          <ExperiencesPillar
+            token={token}
+            signatureMoments={itinerary.signatureMoments ?? []}
+            alternates={itinerary.alternates ?? []}
+            dining={itinerary.days.map((d) => ({
+              dayNumber: d.dayNumber,
+              destinationName: d.destinationName,
+              restaurants: d.restaurantSuggestions ?? [],
+              externals: d.externalSuggestions ?? [],
+            }))}
+            refineSuggestion={refineSuggestion}
+          />
+        </section>
+
+        {/* ─────────  PILLAR 4 · PRACTICAL  ───────── */}
+        <section id="practical" className="mt-14 scroll-mt-32">
+          <PracticalPillar
+            token={token}
+            flightSuggestions={itinerary.flightSuggestions ?? []}
+            preDepartureChecklist={itinerary.preDepartureChecklist ?? []}
             destinationNotes={destinationNotes}
-            consultant={consultant}
+            supplierBookings={supplierBookings ?? []}
+            daysUntilDeparture={daysUntilDeparture}
+            refineSuggestion={refineSuggestion}
           />
+
+          {/* Legacy brief content (travellers + departure window header)
+              kept for now; R3 will fold this into the pillar header. */}
+          <div className="mt-12">
+            <BriefTab
+              clientFirstName={lead.name.split(/\s+/)[0]}
+              daysUntilDeparture={daysUntilDeparture}
+              booking={booking ?? null}
+              travellers={travellers}
+              supplierBookings={supplierBookings}
+              destinationNotes={[]}
+              consultant={consultant}
+            />
+          </div>
+        </section>
+
+        {/* ─────────  REFINEMENTS (kept as section, deprecated label)  ─────────
+            R4 will fold this into the floating concierge chat as a quick
+            action. For R1 we keep it visible so existing change-request
+            workflows continue to work. */}
+        {!approved && (
+          <section id="refine" className="mt-14 scroll-mt-32">
+            <RefinementsTab
+              approved={approved}
+              current={current}
+              delta={delta}
+              pax={pax}
+              setPax={setPax}
+              note={note}
+              setNote={setNote}
+              sel={sel}
+              setSel={setSel}
+              days={itinerary.days}
+              masters={masters}
+              hotelMap={hotelMap}
+              dirty={dirty}
+              pending={pending}
+              submitted={submitted}
+              onSubmit={onSubmitChanges}
+            />
+          </section>
         )}
 
-        {tab === "documents" && (
+        {/* ─────────  PILLAR 5 · DOCUMENTS  ───────── */}
+        <section id="documents" className="mt-14 scroll-mt-32">
           <DocumentsTab
             token={token}
             itineraryId={itinerary.id}
             documents={documents}
             uploadDoc={uploadDoc}
           />
-        )}
-
-        {tab === "messages" && (
-          <MessagesTab
-            token={token}
-            messages={messages}
-            sendMessage={sendMessage}
-            consultant={consultant}
-            consultantInitials={consultantInitials}
-          />
-        )}
+        </section>
       </div>
 
-      {/* ────────────────────  CONCIERGE FLOATING  ──────────────────── */}
-      <ConciergeWidget
-        open={conciergeOpen}
-        setOpen={setConciergeOpen}
-        consultant={consultant}
-        initials={consultantInitials}
-        onMessage={() => {
-          setConciergeOpen(false);
-          setTab("messages");
-        }}
+      {/* ───────  R1 — FLOATING CONCIERGE (replaces tab + old widget)  ─────── */}
+      <FloatingConcierge
+        curatorName={consultant?.name ?? "Your curator"}
+        curatorInitials={consultantInitials}
+        messages={messages.map((m) => ({
+          id: m.id,
+          sender: m.sender as "staff" | "client" | "curator",
+          body: m.body,
+          at: m.at,
+        }))}
+        onSend={
+          sendMessage
+            ? async (body: string) => {
+                const fd = new FormData();
+                fd.append("body", body);
+                await sendMessage(token, fd);
+              }
+            : undefined
+        }
       />
     </div>
   );
