@@ -12,7 +12,6 @@ import { ChevronLeft, ChevronRight, Sun, Sunset, Moon } from "lucide-react";
 import type { DailyForecast } from "@/lib/weather";
 import { WeatherStrip } from "@/components/weather-strip";
 import { CinematicGallery } from "@/components/portal/gallery";
-import { Reveal } from "@/components/portal/motion";
 import { cover } from "@/lib/cover";
 import { AiSuggestButton } from "@/components/portal/ai-suggest";
 import type { RefineResult, RefineSection } from "@/lib/ai-refine";
@@ -90,6 +89,43 @@ const PACING_LABEL: Record<string, string> = {
   transit: "In transit",
 };
 
+const PACING_EMOJI: Record<string, string> = {
+  arrival: "🛬",
+  immersion: "🌿",
+  hero: "✨",
+  recovery: "🧖",
+  departure: "🛫",
+  transit: "🚐",
+};
+
+function weatherIcon(icon: DailyForecast["icon"]) {
+  switch (icon) {
+    case "sun":
+      return "☀️";
+    case "cloud":
+      return "⛅";
+    case "rain":
+      return "🌧️";
+    case "storm":
+      return "⛈️";
+    case "fog":
+      return "🌫️";
+    case "snow":
+      return "❄️";
+    case "windy":
+      return "💨";
+    default:
+      return "🌤️";
+  }
+}
+
+function dateLabelFor(departureDate: string | null | undefined, dayNumber: number): string | null {
+  if (!departureDate) return null;
+  const d = new Date(departureDate);
+  d.setDate(d.getDate() + (dayNumber - 1));
+  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // The slider
 // ────────────────────────────────────────────────────────────────────────────
@@ -101,6 +137,7 @@ export function JourneySlider({
   actMap,
   destinationCovers,
   forecastByDay,
+  departureDate,
   refineSuggestion,
 }: {
   token: string;
@@ -109,6 +146,7 @@ export function JourneySlider({
   actMap: Map<string, Activity>;
   destinationCovers: Record<string, { name: string; coverUrl: string | null }>;
   forecastByDay?: Record<number, DailyForecast | undefined>;
+  departureDate?: string | null;
   refineSuggestion?: (
     token: string,
     section: RefineSection,
@@ -210,6 +248,88 @@ export function JourneySlider({
       onKeyDown={onKeyDown}
       tabIndex={-1}
     >
+      {/* ── Interactive day strip ──
+          Each mini-card shows pacing, destination and weather. The active
+          day matches the slide currently in view and is highlighted with
+          the foreground colour. Click any card to jump to that day. */}
+      <ol
+        className="mb-6 grid gap-2"
+        style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))" }}
+      >
+        {days.map((d, i) => {
+          const isActive = i === activeIdx;
+          const fc = forecastByDay?.[d.dayNumber];
+          const tag = (d.pacingTag ?? "").toLowerCase();
+          const pacingEmoji = PACING_EMOJI[tag] ?? "·";
+          const label = dateLabelFor(departureDate, d.dayNumber);
+          return (
+            <li key={d.id}>
+              <button
+                type="button"
+                onClick={() => scrollToIdx(i)}
+                aria-current={isActive ? "true" : undefined}
+                aria-label={`Day ${d.dayNumber}${
+                  d.destinationName ? ` · ${d.destinationName}` : ""
+                }`}
+                className={`group w-full rounded-xl border px-3 py-2.5 text-left text-xs transition-all duration-300 ${
+                  isActive
+                    ? "border-foreground bg-foreground text-background shadow-[0_8px_22px_-12px_rgba(26,23,20,0.4)]"
+                    : "border-line bg-surface text-foreground hover:border-foreground/40 hover:bg-background"
+                }`}
+              >
+                <div className="flex items-baseline justify-between">
+                  <span
+                    className={`font-display text-base font-semibold ${
+                      isActive ? "text-background" : "text-foreground"
+                    }`}
+                  >
+                    D{String(d.dayNumber).padStart(2, "0")}
+                  </span>
+                  {label && (
+                    <span
+                      className={`text-[11px] ${
+                        isActive ? "text-background/70" : "text-muted"
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  )}
+                </div>
+                <div
+                  className={`mt-1 flex items-center gap-1.5 text-[11px] ${
+                    isActive ? "text-background/85" : "text-muted"
+                  }`}
+                >
+                  <span className="text-sm leading-none">{pacingEmoji}</span>
+                  <span className="truncate capitalize">{tag || "—"}</span>
+                </div>
+                <div
+                  className={`mt-1.5 truncate text-[12px] font-medium ${
+                    isActive ? "text-background" : "text-foreground"
+                  }`}
+                >
+                  {d.destinationName ?? "—"}
+                </div>
+                {fc && (
+                  <div
+                    className={`mt-1.5 flex items-center gap-1 text-[11px] ${
+                      isActive ? "text-background/85" : "text-muted"
+                    }`}
+                  >
+                    <span className="text-sm leading-none">
+                      {weatherIcon(fc.icon)}
+                    </span>
+                    {fc.tempMaxC !== null && (
+                      <span>{Math.round(fc.tempMaxC)}°</span>
+                    )}
+                  </div>
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+
       {/* ── Header with progress + nav buttons ── */}
       <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -281,31 +401,32 @@ export function JourneySlider({
               aria-roledescription="slide"
               aria-label={`Day ${d.dayNumber} of ${days.length}`}
               data-active={isActive ? "true" : "false"}
+              // Natural-height card. Content drives the height; no
+              // internal column scrolling. The slider still snaps one
+              // card per viewport horizontally.
               className={`relative w-full shrink-0 snap-center overflow-hidden rounded-2xl border border-line bg-surface transition-[opacity,transform,box-shadow] duration-500 ease-out ${
                 isActive
                   ? "opacity-100 scale-100 shadow-[0_18px_46px_-22px_rgba(26,23,20,0.18)]"
                   : "opacity-95 scale-[0.995]"
               }`}
             >
-              <Reveal y={20}>
-                <DayCardBody
-                  day={d}
-                  hotel={d.hotelId ? hotelMap.get(d.hotelId) ?? null : null}
-                  activities={
-                    d.activityIds
-                      .map((id) => actMap.get(id))
-                      .filter(Boolean) as Activity[]
-                  }
-                  destinationCover={
-                    d.destinationId
-                      ? destinationCovers[d.destinationId] ?? null
-                      : null
-                  }
-                  forecast={forecastByDay?.[d.dayNumber]}
-                  token={token}
-                  refineSuggestion={refineSuggestion}
-                />
-              </Reveal>
+              <DayCardBody
+                day={d}
+                hotel={d.hotelId ? hotelMap.get(d.hotelId) ?? null : null}
+                activities={
+                  d.activityIds
+                    .map((id) => actMap.get(id))
+                    .filter(Boolean) as Activity[]
+                }
+                destinationCover={
+                  d.destinationId
+                    ? destinationCovers[d.destinationId] ?? null
+                    : null
+                }
+                forecast={forecastByDay?.[d.dayNumber]}
+                token={token}
+                refineSuggestion={refineSuggestion}
+              />
             </article>
           );
         })}
@@ -387,7 +508,7 @@ function DayCardBody({
             images={heroImages}
             alt={heading}
             rounded=""
-            className="h-[300px] sm:h-[360px]"
+            className="h-full"
             autoMs={7500}
             showControls={hotelImages.length > 1}
           />

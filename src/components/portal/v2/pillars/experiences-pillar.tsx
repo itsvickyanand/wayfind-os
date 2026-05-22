@@ -141,7 +141,12 @@ export function ExperiencesPillar({
               The hero set-pieces
             </span>
           </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div
+            className="grid gap-4"
+            style={{
+              gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+            }}
+          >
             {signatureMoments.map((m, i) => (
               <article
                 key={i}
@@ -207,7 +212,12 @@ export function ExperiencesPillar({
               ))}
             </div>
           )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div
+            className="grid gap-3"
+            style={{
+              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+            }}
+          >
             {allRestaurants.map((r, i) => (
               <article
                 key={`${r.dayNumber}-${i}`}
@@ -260,7 +270,12 @@ export function ExperiencesPillar({
             Optional services your curator can arrange on request. Tell us
             which ones to confirm.
           </p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div
+            className="grid gap-3"
+            style={{
+              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+            }}
+          >
             {allExternals.map((e, i) => (
               <article
                 key={`${e.dayNumber}-${i}`}
@@ -304,7 +319,12 @@ export function ExperiencesPillar({
             If a day doesn't suit, here's what we can swap in. Let your
             curator know.
           </p>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div
+            className="grid gap-3"
+            style={{
+              gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+            }}
+          >
             {alternates.map((a, i) => (
               <article
                 key={i}

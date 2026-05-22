@@ -781,10 +781,10 @@ function PortalAppInner({
         {/* ─────────  R1 — PILLAR NAV (replaces magazine tabs)  ───────── */}
         <PillarNav pillars={pillars} offsetTop={56} />
 
-        {/* ─────────  R1 — TRIP OVERVIEW DASHBOARD  ───────── */}
+        {/* ─────────  R1 — TRIP OVERVIEW DASHBOARD  ─────────
+            The day strip itself moved next to the slider (see Journey
+            pillar below) so it can be interactive. */}
         <TripOverview
-          days={overviewDays}
-          forecastByDay={forecastByDay}
           counts={{
             signatureMoments: sigCount,
             diningPicks: totalDiningPicks,
@@ -848,6 +848,7 @@ function PortalAppInner({
               actMap={actMap}
               destinationCovers={destinationCovers}
               forecastByDay={forecastByDay}
+              departureDate={booking?.departureDate ?? null}
               refineSuggestion={refineSuggestion}
             />
 

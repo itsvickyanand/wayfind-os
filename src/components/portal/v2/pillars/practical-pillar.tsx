@@ -113,7 +113,12 @@ export function PracticalPillar({
             Suggested flights our curator recommends for this journey. We
             will book these on confirmation, or you can hold them privately.
           </p>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div
+            className="grid gap-3"
+            style={{
+              gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+            }}
+          >
             {flightSuggestions.map((f, i) => (
               <article
                 key={i}
@@ -161,7 +166,12 @@ export function PracticalPillar({
             Reservations your curator has secured. Statuses update as
             vendors respond.
           </p>
-          <ul className="mt-4 grid grid-cols-1 gap-2 md:grid-cols-2">
+          <ul
+            className="mt-4 grid gap-2"
+            style={{
+              gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+            }}
+          >
             {supplierBookings.map((b, i) => (
               <li
                 key={i}
@@ -217,7 +227,12 @@ export function PracticalPillar({
           <p className="text-sm text-muted">
             A short list of things to confirm before you travel.
           </p>
-          <ul className="mt-4 grid grid-cols-1 gap-2 text-sm text-foreground/85 md:grid-cols-2 xl:grid-cols-3">
+          <ul
+            className="mt-4 grid gap-2 text-sm text-foreground/85"
+            style={{
+              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+            }}
+          >
             {preDepartureChecklist.map((item, i) => (
               <li
                 key={i}
@@ -248,16 +263,34 @@ export function PracticalPillar({
             Currency, plugs, language, customs, and emergency numbers per
             destination.
           </p>
-          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {/* Auto-fit so a single destination card naturally fills the row;
+              two destinations sit side-by-side; three or more wrap into a
+              3-col grid. Cards have a 320px floor so they never compress. */}
+          <div
+            className="mt-4 grid gap-4"
+            style={{
+              gridTemplateColumns:
+                "repeat(auto-fit, minmax(320px, 1fr))",
+            }}
+          >
             {destinationNotes.map((d, i) => (
               <article
                 key={i}
-                className="rounded-2xl border border-line bg-surface p-5"
+                className="rounded-2xl border border-line bg-surface p-6"
               >
                 <div className="font-display text-lg font-semibold text-foreground">
                   {d.name}
                 </div>
-                <dl className="mt-3 space-y-2 text-sm">
+                {/* When this card has the room (single destination → full
+                    width), break the note rows into a multi-column layout
+                    so we don't leave a tall sliver on the right. */}
+                <dl
+                  className={
+                    destinationNotes.length === 1
+                      ? "mt-4 grid grid-cols-1 gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3"
+                      : "mt-3 space-y-2 text-sm"
+                  }
+                >
                   {d.weather && (
                     <NoteRow label="Weather" value={d.weather} />
                   )}
@@ -291,11 +324,16 @@ export function PracticalPillar({
 
 function NoteRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="grid grid-cols-[110px_1fr] gap-3">
-      <dt className="text-[11px] uppercase tracking-wider text-muted">
+    // Stacked label-above-value layout. Works in any container width:
+    //   • single-column dl → label sits above value, full text wraps
+    //   • multi-column dl → each row reads as a cell with its own label
+    <div className="break-inside-avoid">
+      <dt className="text-[11px] font-medium uppercase tracking-wider text-muted">
         {label}
       </dt>
-      <dd className="text-foreground/85">{value}</dd>
+      <dd className="mt-1 text-[14px] leading-relaxed text-foreground/85">
+        {value}
+      </dd>
     </div>
   );
 }
