@@ -109,6 +109,23 @@ export async function renderItineraryPdfBuffer(
     : [];
   const hMap = new Map(hotels.map((h) => [h.id, h.name]));
 
+  // Cover photo — first destination's coverUrl. Drives the redesigned
+  // photographic PDF cover. If absent, the cover falls back to the
+  // text-only design.
+  const destIds = safeParse<string[]>(it.destinationIds, []);
+  const dayDestIds = it.days
+    .map((d) => d.destinationId)
+    .filter(Boolean) as string[];
+  const allDestIds = Array.from(new Set([...destIds, ...dayDestIds]));
+  const destinationRows = allDestIds.length
+    ? await prisma.destination.findMany({
+        where: { id: { in: allDestIds } },
+        select: { id: true, name: true, coverUrl: true },
+      })
+    : [];
+  const heroImageUrl =
+    destinationRows.find((d) => d.coverUrl)?.coverUrl ?? null;
+
   const [brand, policies, testimonials] = await Promise.all([
     getBrand(),
     getPolicies(),
@@ -267,6 +284,8 @@ export async function renderItineraryPdfBuffer(
     endDate,
     durationLabel,
     destinationLabel,
+    heroImageUrl,
+    heroTagline: it.subtitle ?? it.title ?? null,
     totalText,
     totalExGstText: `${totalText} (excluding GST)`,
     stays,

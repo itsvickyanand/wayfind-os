@@ -536,11 +536,16 @@ function PortalAppInner({
       : undefined
     : { label: "Approve & Sign", href: "#approve" };
   // Pillar definitions for the sticky nav
+  // "Refine" only appears before approval — once the client has signed,
+  // the change-request flow is closed and the curator handles everything.
   const pillars: Pillar[] = [
     { id: "journey", label: "Journey", icon: "🌅" },
     { id: "stays-pillar", label: "Stays", icon: "🏡" },
     { id: "experiences-pillar", label: "Experiences", icon: "✨" },
     { id: "practical", label: "Practical", icon: "🛫" },
+    ...(!approved
+      ? [{ id: "refine", label: "Refine", icon: "✏️" } as Pillar]
+      : []),
     { id: "documents", label: "Documents", icon: "📄" },
   ];
 
@@ -1138,12 +1143,33 @@ function PortalAppInner({
           </div>
         </section>
 
-        {/* ─────────  REFINEMENTS (kept as section, deprecated label)  ─────────
-            R4 will fold this into the floating concierge chat as a quick
-            action. For R1 we keep it visible so existing change-request
-            workflows continue to work. */}
+        {/* ─────────  REFINE — change-request flow  ───────── */}
         {!approved && (
           <section id="refine" className="mt-14 scroll-mt-32">
+            <header className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+              <div className="max-w-3xl">
+                <div className="text-[10px] font-semibold uppercase tracking-[0.32em] text-muted">
+                  Not quite right?
+                </div>
+                <h2 className="mt-1 font-display text-3xl font-semibold text-foreground sm:text-4xl">
+                  Refine this trip
+                </h2>
+                <p className="mt-2 text-sm text-muted">
+                  Swap a hotel, change the pax mix, tweak any day's activities,
+                  or leave a free-text note for your curator. Submit a request
+                  and {consultant?.name ?? "your curator"} will reply within a
+                  few hours with the revised itinerary.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-line bg-surface px-5 py-3 text-right">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                  Or just message us
+                </div>
+                <div className="mt-1 text-sm text-foreground">
+                  Open the concierge chat — bottom-right corner.
+                </div>
+              </div>
+            </header>
             <RefinementsTab
               approved={approved}
               current={current}
@@ -1713,23 +1739,52 @@ function SealedBanner({
           handle every confirmation, voucher and last detail from here.
           You&apos;ll receive nothing but updates.
         </p>
-        {signedPdfUrl && (
-          <div className="mt-5 flex flex-wrap items-center gap-3">
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          {signedPdfUrl && (
             <a
               href={signedPdfUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 rounded-full bg-background px-5 py-2 text-sm font-medium text-foreground hover:bg-background/90"
             >
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                <path d="M8 1.5v9m0 0L4.5 7m3.5 3.5L11.5 7M2 13.5h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              >
+                <path
+                  d="M8 1.5v9m0 0L4.5 7m3.5 3.5L11.5 7M2 13.5h12"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
               </svg>
               Download signed agreement
             </a>
-            <span className="text-xs text-background/55">
-              Your counter-signed PDF, straight from DocuSign.
-            </span>
-          </div>
+          )}
+
+          {/* TripAdvisor — opens the WayFind Trips review form in a new tab.
+              Visible to every signed client; the request itself is gentle
+              (no nag), and the link lands directly on the editor. */}
+          <a
+            href="https://www.tripadvisor.com/UserReviewEdit-g297584-d26352333-WayFind_Trips-Port_Blair_South_Andaman_Island_Andaman_and_Nicobar_Islands.html"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-full border border-background/30 bg-transparent px-5 py-2 text-sm font-medium text-background hover:bg-background/10"
+          >
+            <span aria-hidden="true">★</span>
+            Rate us on TripAdvisor
+          </a>
+        </div>
+        {signedPdfUrl && (
+          <p className="mt-2 text-xs text-background/55">
+            Your counter-signed PDF is ready. Once you&rsquo;re back home,
+            we&rsquo;d love a word on TripAdvisor.
+          </p>
         )}
       </div>
     </div>

@@ -4,6 +4,7 @@ import {
   Page,
   View,
   Text,
+  Image,
   StyleSheet,
 } from "@react-pdf/renderer";
 
@@ -88,6 +89,12 @@ export type ItineraryDocProps = {
   endDate: string;   // "25 May 2026"
   durationLabel: string; // "2 Nights / 3 Days"
   destinationLabel: string; // "Andaman and Nicobar Islands"
+  /** Hero image for the cover page — destination cover URL. Falls back to
+   *  the solid-colour panel design if absent or fetch fails. */
+  heroImageUrl?: string | null;
+  /** Optional short tagline rendered over the hero, e.g. the trip's
+   *  poetic subtitle from the generated itinerary. */
+  heroTagline?: string | null;
   totalText: string;          // "19,330 /-"
   totalExGstText: string;     // "19,330 /- (excluding GST)"
   stays: PdfStay[];
@@ -284,6 +291,88 @@ function makeStyles(brand: PdfBrand) {
         fontWeight: 700,
         letterSpacing: 1,
       },
+      // ── Image-driven cover (NEW) ─────────────────────────────────────
+      // Full-bleed photographic hero. Brand bar floats at top, headline
+      // at bottom with a dark gradient strip for legibility.
+      coverPhoto: {
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        height: 470, // ~55% of A4 portrait (842pt)
+        backgroundColor: PRIMARY,
+      },
+      coverPhotoImg: {
+        width: "100%",
+        height: 470,
+        objectFit: "cover",
+      },
+      coverPhotoScrim: {
+        position: "absolute",
+        bottom: 0,
+        left: 0,
+        right: 0,
+        height: 180,
+        backgroundColor: "#000",
+        opacity: 0.55,
+      },
+      coverPhotoBrand: {
+        position: "absolute",
+        top: 28,
+        left: 36,
+        right: 36,
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+      },
+      coverPhotoBrandText: {
+        color: "white",
+        fontSize: 10,
+        fontWeight: 700,
+        letterSpacing: 2,
+      },
+      coverPhotoTitleBlock: {
+        position: "absolute",
+        bottom: 40,
+        left: 36,
+        right: 36,
+      },
+      coverPhotoEyebrow: {
+        color: ACCENT,
+        fontSize: 10,
+        fontWeight: 700,
+        letterSpacing: 3,
+        marginBottom: 8,
+      },
+      coverPhotoTitle: {
+        color: "white",
+        fontSize: 42,
+        fontWeight: 700,
+        letterSpacing: 0.5,
+        lineHeight: 1.05,
+      },
+      coverPhotoSubtitle: {
+        color: "white",
+        fontSize: 13,
+        fontWeight: 400,
+        marginTop: 10,
+        maxWidth: 440,
+        opacity: 0.9,
+      },
+      // Content below the hero — clean white card with trip details.
+      coverPanel: {
+        position: "absolute",
+        top: 470,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        padding: 36,
+        backgroundColor: "white",
+      },
+      coverPanelRow: {
+        flexDirection: "row",
+        marginTop: 18,
+      },
       coverTripBox: {
         marginTop: 24,
         marginHorizontal: 36,
@@ -463,9 +552,238 @@ function CoverPage({
   props: ItineraryDocProps;
   styles: ReturnType<typeof makeStyles>;
 }) {
-  const { brand, wayfinder, tripId, client, paxLabel, startDate, endDate, durationLabel, destinationLabel } =
-    props;
-  // Derive a hero word from the destination — "ANDAMAN", "BALI", etc.
+  const {
+    brand,
+    wayfinder,
+    tripId,
+    client,
+    paxLabel,
+    startDate,
+    endDate,
+    durationLabel,
+    destinationLabel,
+    heroImageUrl,
+    heroTagline,
+  } = props;
+
+  // Photographic cover — kicks in whenever we have a destination cover URL.
+  // Falls back to the legacy text-only cover if the image is missing so
+  // older itineraries still render cleanly.
+  if (heroImageUrl) {
+    return (
+      <Page size="A4" style={styles.sheet.pageCover}>
+        {/* HERO IMAGE — full bleed across the top 55% of the page */}
+        <View style={styles.sheet.coverPhoto}>
+          <Image src={heroImageUrl} style={styles.sheet.coverPhotoImg} />
+          {/* Dark scrim at the bottom of the photo for headline legibility */}
+          <View style={styles.sheet.coverPhotoScrim} />
+
+          {/* Brand bar floats on the photo */}
+          <View style={styles.sheet.coverPhotoBrand}>
+            <Text style={styles.sheet.coverPhotoBrandText}>
+              {brand.legalName.toUpperCase()}
+            </Text>
+            <Text style={styles.sheet.coverPhotoBrandText}>
+              {brand.website.replace(/^https?:\/\//, "").toUpperCase()}
+            </Text>
+          </View>
+
+          {/* Title block on the photo */}
+          <View style={styles.sheet.coverPhotoTitleBlock}>
+            <Text style={styles.sheet.coverPhotoEyebrow}>
+              YOUR JOURNEY · #{tripId}
+            </Text>
+            <Text style={styles.sheet.coverPhotoTitle}>
+              {(destinationLabel || "Your Journey").toUpperCase()}
+            </Text>
+            {heroTagline && (
+              <Text style={styles.sheet.coverPhotoSubtitle}>{heroTagline}</Text>
+            )}
+          </View>
+        </View>
+
+        {/* WHITE PANEL — trip details below the hero */}
+        <View style={styles.sheet.coverPanel}>
+          {/* Headline row: client name + paxLabel + duration on one line */}
+          <Text
+            style={{
+              fontSize: 16,
+              color: styles.INK,
+              fontWeight: 700,
+            }}
+          >
+            For {client}
+          </Text>
+          <Text style={{ fontSize: 10, color: styles.MUTED, marginTop: 4 }}>
+            {paxLabel} · {durationLabel}
+          </Text>
+
+          {/* Dates + Wayfinder row */}
+          <View style={styles.sheet.coverPanelRow}>
+            <View style={{ flex: 1.3 }}>
+              <Text
+                style={{
+                  fontSize: 8,
+                  color: styles.MUTED,
+                  letterSpacing: 1.5,
+                  fontWeight: 700,
+                }}
+              >
+                DATES
+              </Text>
+              <Text
+                style={{
+                  fontSize: 13,
+                  color: styles.INK,
+                  fontWeight: 700,
+                  marginTop: 4,
+                }}
+              >
+                {startDate} → {endDate}
+              </Text>
+              <Text
+                style={{ fontSize: 9, color: styles.MUTED, marginTop: 2 }}
+              >
+                {durationLabel}
+              </Text>
+            </View>
+
+            {wayfinder && (
+              <View style={{ flex: 1, borderLeftWidth: 1, borderLeftColor: styles.LINE, paddingLeft: 16 }}>
+                <Text
+                  style={{
+                    fontSize: 8,
+                    color: styles.MUTED,
+                    letterSpacing: 1.5,
+                    fontWeight: 700,
+                  }}
+                >
+                  YOUR WAYFINDER
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 13,
+                    color: styles.INK,
+                    fontWeight: 700,
+                    marginTop: 4,
+                  }}
+                >
+                  {wayfinder.name}
+                </Text>
+                <Text
+                  style={{ fontSize: 9, color: styles.MUTED, marginTop: 2 }}
+                >
+                  {wayfinder.phone}
+                </Text>
+              </View>
+            )}
+
+            <View style={{ flex: 1, borderLeftWidth: 1, borderLeftColor: styles.LINE, paddingLeft: 16 }}>
+              <Text
+                style={{
+                  fontSize: 8,
+                  color: styles.MUTED,
+                  letterSpacing: 1.5,
+                  fontWeight: 700,
+                }}
+              >
+                INVESTMENT
+              </Text>
+              <Text
+                style={{
+                  fontSize: 13,
+                  color: styles.INK,
+                  fontWeight: 700,
+                  marginTop: 4,
+                }}
+              >
+                ₹ {props.totalText}
+              </Text>
+              <Text
+                style={{ fontSize: 8, color: styles.MUTED, marginTop: 2 }}
+              >
+                {props.totalExGstText}
+              </Text>
+            </View>
+          </View>
+
+          {/* Awards strip — subtle, near the bottom */}
+          {brand.awards.length > 0 && (
+            <View
+              style={{
+                marginTop: 28,
+                paddingTop: 16,
+                borderTopWidth: 1,
+                borderTopColor: styles.LINE,
+                flexDirection: "row",
+                justifyContent: "space-between",
+              }}
+            >
+              {brand.awards.map((a, i) => (
+                <View key={i} style={{ flexDirection: "row", alignItems: "center" }}>
+                  <Text
+                    style={{
+                      fontSize: 22,
+                      color: styles.ACCENT,
+                      fontWeight: 700,
+                      marginRight: 6,
+                    }}
+                  >
+                    {a.count ?? "★★★★★"}
+                  </Text>
+                  <Text style={{ fontSize: 7, color: styles.MUTED, maxWidth: 90, lineHeight: 1.3 }}>
+                    {a.source ?? a.label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {/* Office footer — small, anchored to bottom of panel */}
+          <View
+            style={{
+              position: "absolute",
+              left: 36,
+              right: 36,
+              bottom: 28,
+              flexDirection: "row",
+              justifyContent: "space-between",
+            }}
+          >
+            {brand.offices.slice(0, 2).map((o, i) => (
+              <View key={i} style={{ flex: 1, paddingRight: 12 }}>
+                <Text
+                  style={{ fontSize: 7, fontWeight: 700, color: styles.PRIMARY, letterSpacing: 1 }}
+                >
+                  {o.label.toUpperCase()}
+                </Text>
+                {o.addressLines.slice(0, 2).map((l, j) => (
+                  <Text key={j} style={{ fontSize: 7.5, color: styles.MUTED, marginTop: 1 }}>
+                    {l}
+                  </Text>
+                ))}
+              </View>
+            ))}
+            <View style={{ flex: 1, alignItems: "flex-end" }}>
+              <Text
+                style={{ fontSize: 7, fontWeight: 700, color: styles.PRIMARY, letterSpacing: 1 }}
+              >
+                CONTACT
+              </Text>
+              <Text style={{ fontSize: 7.5, color: styles.MUTED, marginTop: 1 }}>
+                {brand.email}
+              </Text>
+              <Text style={{ fontSize: 7.5, color: styles.MUTED, marginTop: 1 }}>
+                {brand.phone}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </Page>
+    );
+  }
+
+  // ── Fallback (no hero image) — legacy text-only cover ─────────────
   const heroWord = (destinationLabel || "")
     .split(/\s|&|and/i)[0]
     ?.toUpperCase() || "JOURNEY";
@@ -485,13 +803,7 @@ function CoverPage({
             <View style={{ flexDirection: "row" }}>
               {brand.awards.map((a, i) => (
                 <View key={i} style={styles.sheet.awardCard}>
-                  <Text
-                    style={{
-                      fontSize: 22,
-                      color: styles.ACCENT,
-                      fontWeight: 700,
-                    }}
-                  >
+                  <Text style={{ fontSize: 22, color: styles.ACCENT, fontWeight: 700 }}>
                     {a.count ?? "★★★★★"}
                   </Text>
                   <Text
@@ -512,12 +824,10 @@ function CoverPage({
         </View>
       </View>
 
-      {/* Hero panel — solid colour band stands in for the photographic hero */}
       <View style={styles.sheet.coverHeroPanel}>
         <Text style={styles.sheet.coverTagline}>{brand.tagline.toUpperCase()}</Text>
       </View>
 
-      {/* Trip metadata */}
       <View style={styles.sheet.coverTripBox}>
         <View style={styles.sheet.coverTripBoxL}>
           <Text style={{ fontSize: 9, color: styles.MUTED }}>
@@ -526,18 +836,10 @@ function CoverPage({
           <Text style={{ fontSize: 12, color: styles.INK, fontWeight: 700, marginTop: 4 }}>
             {client} · {paxLabel}
           </Text>
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "space-between",
-              marginTop: 14,
-            }}
-          >
+          <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 14 }}>
             <View>
               <Text style={{ fontSize: 8, color: styles.MUTED, letterSpacing: 1 }}>STARTS</Text>
-              <Text style={{ fontSize: 11, fontWeight: 700, color: styles.INK }}>
-                {startDate}
-              </Text>
+              <Text style={{ fontSize: 11, fontWeight: 700, color: styles.INK }}>{startDate}</Text>
             </View>
             <View>
               <Text style={{ fontSize: 8, color: styles.MUTED, letterSpacing: 1 }}>ENDS</Text>
@@ -550,12 +852,8 @@ function CoverPage({
         <View style={styles.sheet.coverTripBoxR}>
           {wayfinder && (
             <>
-              <Text style={{ fontSize: 9, color: styles.MUTED }}>
-                Your Dedicated Wayfinder
-              </Text>
-              <Text
-                style={{ fontSize: 12, color: styles.INK, fontWeight: 700, marginTop: 4 }}
-              >
+              <Text style={{ fontSize: 9, color: styles.MUTED }}>Your Dedicated Wayfinder</Text>
+              <Text style={{ fontSize: 12, color: styles.INK, fontWeight: 700, marginTop: 4 }}>
                 {wayfinder.name}
               </Text>
               <Text style={{ fontSize: 10, color: styles.INK, marginTop: 2 }}>
@@ -566,7 +864,6 @@ function CoverPage({
         </View>
       </View>
 
-      {/* Office footer */}
       <View
         style={{
           marginTop: 32,
@@ -588,14 +885,10 @@ function CoverPage({
           </View>
         ))}
         <View style={{ flex: 1 }}>
-          <Text
-            style={{ fontSize: 8, fontWeight: 700, color: styles.PRIMARY, letterSpacing: 1 }}
-          >
+          <Text style={{ fontSize: 8, fontWeight: 700, color: styles.PRIMARY, letterSpacing: 1 }}>
             WEBSITE
           </Text>
-          <Text style={{ fontSize: 9, color: styles.MUTED, marginTop: 2 }}>
-            {brand.website}
-          </Text>
+          <Text style={{ fontSize: 9, color: styles.MUTED, marginTop: 2 }}>{brand.website}</Text>
         </View>
       </View>
     </Page>

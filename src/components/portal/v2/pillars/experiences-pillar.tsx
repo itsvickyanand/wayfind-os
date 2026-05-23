@@ -304,7 +304,7 @@ export function ExperiencesPillar({
         </section>
       )}
 
-      {/* FLEXIBLE ALTERNATES */}
+      {/* FLEXIBLE ALTERNATES — redesigned for long-form swap copy */}
       {alternates.length > 0 && (
         <section>
           <div className="mb-4 flex items-baseline justify-between gap-3">
@@ -312,37 +312,65 @@ export function ExperiencesPillar({
               Flexible alternates
             </h3>
             <span className="text-[11px] uppercase tracking-[0.18em] text-muted">
-              Easy swaps
+              {alternates.length} easy swap{alternates.length === 1 ? "" : "s"}
             </span>
           </div>
-          <p className="mb-4 text-sm text-muted">
+          <p className="mb-5 text-sm text-muted">
             If a day doesn't suit, here's what we can swap in. Let your
             curator know.
           </p>
           <div
-            className="grid gap-3"
+            className="grid gap-4"
             style={{
-              gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))",
             }}
           >
-            {alternates.map((a, i) => (
-              <article
-                key={i}
-                className="rounded-xl border border-line bg-surface p-4"
-              >
-                <div className="flex items-start gap-4">
-                  <div className="shrink-0 rounded-full bg-foreground px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-background">
-                    Day {a.dayNumber}
-                  </div>
-                  <div>
-                    <div className="font-display text-base font-semibold text-foreground">
-                      {a.swap}
+            {alternates.map((a, i) => {
+              // Most swap strings follow "<Type>: <Description>" — split so
+              // the type can live in the card header and the description
+              // can breathe as the card body without competing for space.
+              const colonIdx = a.swap.indexOf(":");
+              const swapType =
+                colonIdx > 0 && colonIdx < 40
+                  ? a.swap.slice(0, colonIdx).trim()
+                  : null;
+              const swapBody = swapType
+                ? a.swap.slice(colonIdx + 1).trim()
+                : a.swap;
+              return (
+                <article
+                  key={i}
+                  className="group overflow-hidden rounded-2xl border border-line bg-surface transition-colors hover:border-foreground/30"
+                >
+                  {/* Card header strip — day badge + swap type label */}
+                  <header className="flex items-center justify-between gap-3 border-b border-line bg-background/50 px-5 py-3">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.22em] text-brand">
+                      <span className="rounded-full bg-brand px-2 py-0.5 text-[10px] font-semibold text-white">
+                        Day {a.dayNumber}
+                      </span>
+                      Alternate
+                    </span>
+                    {swapType && (
+                      <span className="truncate text-[10px] font-medium uppercase tracking-wider text-muted">
+                        {swapType}
+                      </span>
+                    )}
+                  </header>
+
+                  {/* Card body — paragraph copy with comfortable line-height */}
+                  <div className="space-y-3 p-5">
+                    <p className="text-[13.5px] leading-relaxed text-foreground">
+                      {swapBody}
+                    </p>
+                    <div className="border-l-2 border-line pl-3">
+                      <p className="text-xs italic leading-relaxed text-muted">
+                        {a.reason}
+                      </p>
                     </div>
-                    <p className="mt-1 text-sm text-muted">{a.reason}</p>
                   </div>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         </section>
       )}
