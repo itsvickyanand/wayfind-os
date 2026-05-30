@@ -25,6 +25,7 @@ import { TripOverview } from "@/components/portal/v2/trip-overview";
 import { FloatingConcierge } from "@/components/portal/v2/floating-concierge";
 import { StaysPillar } from "@/components/portal/v2/pillars/stays-pillar";
 import { JourneySlider } from "@/components/portal/v2/journey-slider";
+import { heroStockImage } from "@/lib/stock-images";
 import { ExperiencesPillar } from "@/components/portal/v2/pillars/experiences-pillar";
 import { PracticalPillar } from "@/components/portal/v2/pillars/practical-pillar";
 import { CinematicGallery, ThumbnailStrip } from "@/components/portal/gallery";
@@ -447,6 +448,14 @@ function PortalAppInner({
     heroDest?.name || itinerary.title || "trip",
     heroDest?.coverUrl,
   );
+  // Hero media — prefer the destination's DB coverUrl when present, else
+  // fall back to a curated Unsplash photo. Some destinations also carry a
+  // looping background video (Bali ships drone footage), in which case
+  // the hero renders a <video> using the image as poster.
+  const heroStock = heroStockImage(heroDest?.name ?? itinerary.title ?? null);
+  const heroImageSrc = heroDest?.coverUrl || heroStock.url;
+  const heroVideoSrc = heroStock.videoUrl ?? null;
+  const heroImageCredit = heroDest?.coverUrl ? null : heroStock.credit;
 
   const consultantInitials =
     consultant?.name
@@ -560,107 +569,107 @@ function PortalAppInner({
         primaryCta={headerCta}
       />
 
-      {/* ────────────────────  CINEMATIC HERO  ──────────────────── */}
+      {/* ──────────  HERO  ── photo / video first  ────────── */}
       <section className="relative">
-        <div className="relative h-[92vh] min-h-[640px] w-full overflow-hidden bg-sidebar text-white">
-          {/* Parallax cover image (uses the destination's verified URL) */}
-          {heroDest?.coverUrl ? (
-            <ParallaxImage
-              src={heroDest.coverUrl}
-              className="absolute inset-0"
-              speed={0.22}
+        <div className="relative h-[82vh] min-h-[600px] w-full overflow-hidden bg-sidebar text-white">
+          {/* Background media — looping silent video when the destination
+              has one, otherwise a parallax image. The image acts as the
+              <video> poster so something paints immediately while the
+              video downloads (it can be 30MB+ at 4K). */}
+          {heroVideoSrc ? (
+            <video
+              src={heroVideoSrc}
+              poster={heroImageSrc}
+              autoPlay
+              loop
+              muted
+              playsInline
+              preload="metadata"
+              className="absolute inset-0 h-full w-full object-cover"
             />
           ) : (
-            <div
+            <ParallaxImage
+              src={heroImageSrc}
               className="absolute inset-0"
-              style={{
-                ...heroCover.style,
-                backgroundSize: "cover",
-                backgroundPosition: "center",
-              }}
+              speed={0.18}
             />
           )}
+
+          {/* Dark gradient for headline legibility */}
           <div
             className="pointer-events-none absolute inset-0"
             style={{
               background:
-                "linear-gradient(180deg, rgba(20,17,15,0.20) 0%, rgba(20,17,15,0.10) 35%, rgba(20,17,15,0.92) 100%)",
+                "linear-gradient(180deg, rgba(20,17,15,0.35) 0%, rgba(20,17,15,0.10) 30%, rgba(20,17,15,0.90) 100%)",
             }}
           />
 
           {/* Top bar */}
-          <div className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-7 lg:px-12">
-            <Reveal delay={120} y={-12}>
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-md bg-brand font-display text-base font-bold">
-                  R
-                </div>
-                <div className="font-display text-lg font-semibold tracking-wide">
-                  WayFind Trips
-                </div>
+          <div className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-6 lg:px-12">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-brand font-display text-sm font-bold">
+                W
               </div>
-            </Reveal>
-            <Reveal delay={120} y={-12}>
-              <div className="hidden items-center gap-3 text-[10px] uppercase tracking-[0.4em] text-white/55 sm:flex">
-                <span className="h-px w-10 bg-white/30" />
-                Private · Confidential
+              <div className="font-display text-base font-semibold tracking-wide">
+                WayFind Trips
               </div>
-            </Reveal>
+            </div>
+            <div className="hidden text-[10px] uppercase tracking-[0.36em] text-white/45 sm:block">
+              Private · Confidential
+            </div>
           </div>
 
-          {/* Headline block, staggered */}
-          <div className="relative z-10 mx-auto flex h-[calc(92vh-120px)] min-h-[520px] w-full max-w-6xl flex-col justify-end px-6 pb-24 lg:px-12 lg:pb-32">
-            <Reveal delay={250}>
-              <div className="mb-5 flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.5em] text-white/60">
-                <span className="h-px w-10 bg-white/40" />
+          {/* Headline block — lead name back as the primary identity,
+              trip title as the italic secondary line. */}
+          <div className="relative z-10 mx-auto flex h-[calc(82vh-100px)] min-h-[500px] w-full max-w-6xl flex-col justify-end px-6 pb-20 lg:px-12 lg:pb-24">
+            <Reveal delay={150}>
+              <div className="mb-4 flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.46em] text-white/70">
+                <span className="h-px w-8 bg-white/40" />
                 Privately curated for
               </div>
             </Reveal>
-            <Reveal delay={450}>
-              <h1 className="font-display text-5xl font-semibold leading-[0.95] sm:text-6xl lg:text-[5.5rem]">
+            <Reveal delay={300}>
+              <h1 className="font-display text-5xl font-semibold leading-[0.98] sm:text-6xl lg:text-7xl">
                 {lead.name}
               </h1>
             </Reveal>
-            <Reveal delay={700}>
-              <div className="mt-6 max-w-2xl font-display text-2xl italic leading-snug text-white/90 sm:text-3xl">
+            <Reveal delay={500}>
+              <p className="mt-5 max-w-3xl font-display text-xl italic leading-snug text-white/90 sm:text-2xl">
                 {itinerary.title}
-              </div>
+              </p>
             </Reveal>
             {itinerary.subtitle && (
-              <Reveal delay={900}>
-                <div className="mt-3 max-w-2xl text-sm leading-relaxed text-white/65 sm:text-base">
+              <Reveal delay={650}>
+                <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/70 sm:text-base">
                   {itinerary.subtitle}
-                </div>
+                </p>
               </Reveal>
             )}
-            <Reveal delay={1100}>
-              <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] uppercase tracking-[0.32em] text-white/70">
-                {destinations.map((d, i) => (
+            <Reveal delay={800}>
+              <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] uppercase tracking-[0.28em] text-white/70">
+                {destinations.slice(0, 3).map((d, i) => (
                   <span key={d} className="flex items-center gap-2">
-                    {i > 0 && <span className="h-px w-4 bg-white/30" />}
+                    {i > 0 && <span className="h-px w-3 bg-white/30" />}
                     {d}
                   </span>
                 ))}
-                <span className="h-px w-4 bg-white/30" />
-                <span>{itinerary.days.length} Days</span>
-                <span className="h-px w-4 bg-white/30" />
+                <span className="h-px w-3 bg-white/30" />
+                <span>{itinerary.days.length} days</span>
+                <span className="h-px w-3 bg-white/30" />
                 <span>
-                  {lead.adults} Adult{lead.adults === 1 ? "" : "s"}
-                  {lead.children ? `, ${lead.children} Children` : ""}
+                  {lead.adults} adult{lead.adults === 1 ? "" : "s"}
+                  {lead.children ? `, ${lead.children} children` : ""}
                 </span>
               </div>
             </Reveal>
           </div>
 
-          {/* Scroll cue */}
-          <div className="absolute inset-x-0 bottom-6 z-10 flex justify-center">
-            <div className="flex flex-col items-center gap-2 text-[10px] uppercase tracking-[0.4em] text-white/55">
-              <span>Scroll</span>
-              <span className="h-10 w-px overflow-hidden bg-white/15">
-                <span className="rl-cue block h-3 w-px bg-white/80" />
-              </span>
+          {/* Photo credit (only when using a stock image, not a video) */}
+          {heroImageCredit && !heroVideoSrc && (
+            <div className="absolute bottom-2 right-3 z-10 text-[9px] text-white/40">
+              {heroImageCredit}
             </div>
-          </div>
+          )}
         </div>
 
         {/* Editorial summary band — quieter than the four-plate strip */}
@@ -1143,51 +1152,63 @@ function PortalAppInner({
           </div>
         </section>
 
-        {/* ─────────  REFINE — change-request flow  ───────── */}
+        {/* ─────────  REFINE — distinct band so it cannot be missed  ───────── */}
         {!approved && (
-          <section id="refine" className="mt-14 scroll-mt-32">
-            <header className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-              <div className="max-w-3xl">
-                <div className="text-[10px] font-semibold uppercase tracking-[0.32em] text-muted">
-                  Not quite right?
+          <section
+            id="refine"
+            className="relative mt-20 -mx-4 scroll-mt-32 border-y border-brand/20 bg-gradient-to-br from-brand/[0.04] via-brand-tint/30 to-amber-50/40 px-4 py-14 sm:-mx-6 sm:px-6 lg:-mx-12 lg:px-12"
+          >
+            <div className="mx-auto max-w-6xl">
+              <header className="mb-8 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+                <div className="max-w-3xl">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-brand/30 bg-white px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-brand">
+                    ✏️ Your move
+                  </div>
+                  <h2 className="mt-3 font-display text-3xl font-semibold text-foreground sm:text-4xl">
+                    Want to refine this trip?
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-foreground/75">
+                    Swap a hotel, change the pax mix, tweak any day&rsquo;s
+                    activities, or leave a free-text note for{" "}
+                    {consultant?.name ?? "your curator"}. We&rsquo;ll reply
+                    within a few hours with the revised itinerary — no
+                    pressure to approve until it&rsquo;s exactly right.
+                  </p>
                 </div>
-                <h2 className="mt-1 font-display text-3xl font-semibold text-foreground sm:text-4xl">
-                  Refine this trip
-                </h2>
-                <p className="mt-2 text-sm text-muted">
-                  Swap a hotel, change the pax mix, tweak any day's activities,
-                  or leave a free-text note for your curator. Submit a request
-                  and {consultant?.name ?? "your curator"} will reply within a
-                  few hours with the revised itinerary.
-                </p>
+                <div className="shrink-0 rounded-2xl border border-brand/15 bg-white/90 px-5 py-4 shadow-[0_4px_18px_-8px_rgba(200,16,46,0.15)] lg:max-w-xs lg:text-right">
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-brand">
+                    Quick alternative
+                  </div>
+                  <div className="mt-2 text-sm font-medium text-foreground">
+                    Just message the concierge
+                  </div>
+                  <p className="mt-1 text-xs text-muted">
+                    Bottom-right of your screen — usually replies within
+                    2–3 hours.
+                  </p>
+                </div>
+              </header>
+              <div className="rounded-2xl border border-line bg-background/80 p-6 shadow-[0_1px_3px_rgba(26,23,20,0.04)] backdrop-blur-sm sm:p-8">
+                <RefinementsTab
+                  approved={approved}
+                  current={current}
+                  delta={delta}
+                  pax={pax}
+                  setPax={setPax}
+                  note={note}
+                  setNote={setNote}
+                  sel={sel}
+                  setSel={setSel}
+                  days={itinerary.days}
+                  masters={masters}
+                  hotelMap={hotelMap}
+                  dirty={dirty}
+                  pending={pending}
+                  submitted={submitted}
+                  onSubmit={onSubmitChanges}
+                />
               </div>
-              <div className="rounded-2xl border border-line bg-surface px-5 py-3 text-right">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-                  Or just message us
-                </div>
-                <div className="mt-1 text-sm text-foreground">
-                  Open the concierge chat — bottom-right corner.
-                </div>
-              </div>
-            </header>
-            <RefinementsTab
-              approved={approved}
-              current={current}
-              delta={delta}
-              pax={pax}
-              setPax={setPax}
-              note={note}
-              setNote={setNote}
-              sel={sel}
-              setSel={setSel}
-              days={itinerary.days}
-              masters={masters}
-              hotelMap={hotelMap}
-              dirty={dirty}
-              pending={pending}
-              submitted={submitted}
-              onSubmit={onSubmitChanges}
-            />
+            </div>
           </section>
         )}
 

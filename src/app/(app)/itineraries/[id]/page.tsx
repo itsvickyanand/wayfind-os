@@ -484,8 +484,11 @@ export default async function ItineraryDetail({
           })}
         </div>
 
-        {/* Right rail */}
-        <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
+        {/* Right rail — sticky AND internally scrollable so long
+            content (workflow + share + portal invites) doesn't get cut
+            off at the viewport bottom. `pr-1` keeps scrollbar from
+            hugging the card border. */}
+        <div className="space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto lg:pr-1">
           <Card>
             <div className="text-xs font-medium uppercase tracking-wider text-muted">
               Estimated Price
